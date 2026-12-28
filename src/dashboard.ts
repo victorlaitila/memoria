@@ -57,8 +57,8 @@ try {
     try {
       // Other websites open in the same browser must not be able to read notes or approve anything.
       const { host, origin } = request.headers;
-      const { port } = server.address() as { port: number };
-      if (host !== `localhost:${port}` && host !== `127.0.0.1:${port}`) return send(403, { error: 'Not allowed.' });
+      const { localPort } = request.socket;
+      if (host !== `localhost:${localPort}` && host !== `127.0.0.1:${localPort}`) return send(403, { error: 'Not allowed.' });
       const path = request.url ?? '/';
       if (request.method === 'GET' && path === '/') return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(page));
       if (request.method === 'GET' && path === '/api/state') return send(200, await review.state());
