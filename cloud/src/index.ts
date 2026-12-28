@@ -3,13 +3,17 @@ import { dirname, join } from 'node:path';
 import { DurableObject, env } from 'cloudflare:workers';
 import { AuthorizationError, CimdFetchError, OAuthProvider, type ConsentDescription, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from '@modelcontextprotocol/server';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { createServer } from '../../src/server.ts';
 import type { Inbox } from '../../src/suggestions.ts';
 import { Vault } from '../../src/vault.ts';
 import notes from './notes.json';
 
 type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): { fetch(request: Request): Promise<Response> } } };
-const { PUBLIC_URL } = env as unknown as { PUBLIC_URL: string };
+const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as Record<'PUBLIC_URL' | 'TEAM_DOMAIN' | 'POLICY_AUD' | 'OWNER_EMAIL', string>;
+for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL })) {
+  if (!value) throw new Error(`The setting ${name} is missing.`); // without it, a check below could pass for anyone
+}
 
 const ROOT = '/tmp/vault';
 
@@ -22,7 +26,7 @@ function openVault() {
   return new Vault(ROOT, ['Career', 'Projects', 'Filler']);
 }
 
-// The trial throws suggestions away: anyone can approve themselves, so nobody may store anything.
+// The trial throws suggestions away.
 const inbox = { add: async ({ title }: { title: string }) => title } as unknown as Inbox;
 const mcp = createMcpHandler(() => createServer(openVault(), inbox));
 
@@ -30,6 +34,24 @@ const mcp = createMcpHandler(() => createServer(openVault(), inbox));
 export class Memoria extends DurableObject {
   override fetch(request: Request) {
     return mcp.fetch(request);
+  }
+}
+
+const keys = createRemoteJWKSet(new URL(`${TEAM_DOMAIN}/cdn-cgi/access/certs`));
+
+/**
+ * Cloudflare Access asks for the login before a request gets here. This checks its signed proof again, and
+ * that it is the owner, so a mistake in the Access settings doesn't let anyone in.
+ */
+async function isOwner(request: Request) {
+  const proof = request.headers.get('Cf-Access-Jwt-Assertion');
+  if (!proof) return false;
+  try {
+    const { payload } = await jwtVerify(proof, keys, { issuer: TEAM_DOMAIN, audience: POLICY_AUD, algorithms: ['RS256'], requiredClaims: ['exp'] });
+    return typeof payload.email === 'string' && payload.email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+  } catch (error) {
+    console.warn('login refused:', error instanceof Error ? error.message : error);
+    return false;
   }
 }
 
@@ -51,7 +73,7 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
     const handle = String(form.get('handle'));
     if (form.get('decision') !== 'approve') return new Response(null, { status: 302, headers: (await oauth.denyConsent(request, handle)).headers });
     const approved = await oauth.approveConsent(request, handle);
-    const { redirectTo } = await oauth.completeAuthorization({ request: approved.request, userId: 'trial', metadata: {}, scope: approved.request.scope, props: {} });
+    const { redirectTo } = await oauth.completeAuthorization({ request: approved.request, userId: 'owner', metadata: {}, scope: approved.request.scope, props: {} });
     approved.headers.set('Location', redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
   }
@@ -68,8 +90,8 @@ export default new OAuthProvider<Env>({
   defaultHandler: {
     async fetch(request: Request, env: Env) {
       if (new URL(request.url).pathname !== '/authorize') return new Response('Not found', { status: 404 });
+      if (!(await isOwner(request))) return new Response('Only the owner can open this page.', { status: 403 });
       try {
-        // shortcut: a consent page without a login, because the notes are made up; needs a real login before real notes
         return await authorize(request, env.OAUTH_PROVIDER);
       } catch (error) {
         if (error instanceof AuthorizationError && error.redirectTo) return Response.redirect(error.redirectTo, 302);

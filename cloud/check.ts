@@ -1,6 +1,9 @@
-// Signs in the way ChatGPT does, then uses every tool. Usage: node check.ts <address>
+// Signs in the way ChatGPT does, then uses every tool. Needs `npm run dev` running with the settings in .dev.vars.example.
+// Usage: node check.ts, or node check.ts <address> to check only that an online version is closed to others.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 const base = process.argv[2] ?? 'http://localhost:4760';
 const redirect = 'https://example.com/callback';
@@ -21,13 +24,43 @@ const ask = (uri: string) => `${server.authorization_endpoint}?${new URLSearchPa
   response_type: 'code', client_id: client.client_id, redirect_uri: uri, scope: 'mcp offline_access', state: 's1', resource: `${base}/mcp`,
   code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
 })}`;
-assert.equal((await fetch(ask('https://evil.example/'), { redirect: 'manual' })).status, 400);
+if (process.argv[2]) {
+  for (const headers of [{}, { 'Cf-Access-Jwt-Assertion': 'made-up' }]) {
+    const { status, headers: { location } } = await fetch(ask(redirect), { redirect: 'manual', headers }).then((r) => ({ status: r.status, headers: { location: r.headers.get('location') ?? '' } }));
+    assert.ok(status === 403 || (status === 302 && new URL(location).hostname.endsWith('.cloudflareaccess.com')), `${status} ${location}`);
+  }
+  console.log('closed to anyone who is not logged in');
+  process.exit();
+}
 
-const shown = await fetch(ask(redirect));
+// Stands in for Cloudflare Access, with its own keys.
+const team = 'http://localhost:4761';
+const [good, other] = await Promise.all([generateKeyPair('RS256'), generateKeyPair('RS256')]);
+const certs = { keys: [{ ...(await exportJWK(good.publicKey)), kid: 'k1', alg: 'RS256' }] };
+const access = createServer((_, response) => response.setHeader('Content-Type', 'application/json').end(JSON.stringify(certs))).listen(4761, '127.0.0.1');
+const proof = (claims: object = {}, key = good.privateKey) =>
+  new SignJWT({ email: 'robin@example.com', iss: team, aud: ['memoria-test'], exp: Date.now() / 1000 + 60, ...claims }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).sign(key);
+const login = { 'Cf-Access-Jwt-Assertion': await proof() };
+
+const unsigned = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${login['Cf-Access-Jwt-Assertion'].split('.')[1]}.`;
+const refusedProofs = {
+  none: '', 'made up': 'x.y.z', unsigned, 'wrong key': await proof({}, other.privateKey), 'someone else': await proof({ email: 'eve@example.com' }), 'no email': await proof({ email: undefined }),
+  'other app': await proof({ aud: ['other'] }), 'other team': await proof({ iss: 'https://evil.example' }), expired: await proof({ exp: Date.now() / 1000 - 60 }), 'no expiry': await proof({ exp: undefined }),
+};
+for (const [name, value] of Object.entries(refusedProofs)) {
+  for (const method of ['GET', 'POST']) {
+    const { status } = await fetch(ask(redirect), { method, headers: value ? { 'Cf-Access-Jwt-Assertion': value } : {}, ...(method === 'POST' && { body: new URLSearchParams({ decision: 'approve' }) }) });
+    assert.equal(status, 403, `${method} with login proof: ${name}`);
+  }
+}
+console.log('only the owner gets in');
+assert.equal((await fetch(ask('https://evil.example/'), { redirect: 'manual', headers: login })).status, 400);
+
+const shown = await fetch(ask(redirect), { headers: login });
 const html = await shown.text();
 assert.ok(shown.ok && !html.includes('<script>'), html);
 const form = new URLSearchParams({ handle: /name="handle" value="([^"]+)"/.exec(html)![1]!, decision: 'approve' });
-const approve = (cookie: string) => fetch(ask(redirect), { method: 'POST', body: form, redirect: 'manual', headers: { Cookie: cookie, Origin: base } });
+const approve = (cookie: string) => fetch(ask(redirect), { method: 'POST', body: form, redirect: 'manual', headers: { ...login, Cookie: cookie, Origin: base } });
 assert.equal((await approve('')).status, 400); // a forged approval from another browser
 const approved = await approve(shown.headers.getSetCookie().map((c) => c.split(';')[0]).join('; '));
 assert.equal(approved.status, 302, await approved.text());
@@ -63,3 +96,4 @@ for (const [name, args, expected] of tools) {
   }
   console.log(`${name}: works, ${times.join(' ')} ms including the network`);
 }
+access.close();

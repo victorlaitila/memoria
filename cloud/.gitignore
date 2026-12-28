@@ -1,3 +1,4 @@
 .wrangler
 src/notes.json
 .dev.vars
+.settings
