@@ -1,7 +1,5 @@
 node_modules
 .DS_Store
 *.log
-# Start scripts with personal paths
-*.local.sh
 # Questions about a real vault are personal
 eval/*.local.json
