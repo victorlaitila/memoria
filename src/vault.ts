@@ -111,6 +111,10 @@ export class Vault {
     return entries.some((entry) => target === entry || target.startsWith(entry + '/'));
   }
 
+  protected redact(raw: string, visible: Set<string>) {
+    return hideLinks(raw, visible);
+  }
+
   private async paths(): Promise<string[]> {
     const entries = await readdir(this.root, { recursive: true, withFileTypes: true });
     return entries
@@ -139,7 +143,7 @@ export class Vault {
   async notes(): Promise<Note[]> {
     const allowed = (await this.paths()).filter((path) => this.isAllowed(path));
     const visible = new Set(allowed.map((path) => normalise(basename(path))));
-    return Promise.all(allowed.map(async (path) => parseNote(path, hideLinks(await readFile(join(this.root, path), 'utf8'), visible))));
+    return Promise.all(allowed.map(async (path) => parseNote(path, this.redact(await readFile(join(this.root, path), 'utf8'), visible))));
   }
 }
 
@@ -154,6 +158,10 @@ export class WholeVault extends Vault {
 
   override isAllowed(path: string) {
     return !normalise(path).startsWith(this.except + '/');
+  }
+
+  protected override redact(raw: string) {
+    return raw;
   }
 }
 

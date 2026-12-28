@@ -174,6 +174,7 @@ test('the dashboard can read the whole vault, but suggestions still change only 
   assert.deepEqual(find('Career Overview').links.toSorted(), ['Health', 'Interview - Career - 2030-01', 'Moonbase Oy - Backend Developer']);
   const read = async (path: string) => post('/api/note', { path });
   assert.match(((await read('Private/Health.md')).body as unknown as { text: string }).text, /strawberries/);
+  assert.doesNotMatch(JSON.stringify((await read('Career/Career Overview.md')).body), /hidden note/);
   for (const path of ['../outside.md', 'Inbox/x.md', '.git/config', `Inbox/${(await state()).waiting[0]?.id}`]) assert.equal((await read(path)).status, 409);
   assert.equal(((await post('/api/search', { query: 'strawberries' })).body as unknown as { path: string }[])[0]!.path, 'Private/Health.md');
 
