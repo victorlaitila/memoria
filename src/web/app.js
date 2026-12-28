@@ -26,7 +26,8 @@ const drafts = new Map(); // id -> { changes, preview, editing, rejecting }
 let state;
 let shown = '';
 let current; // id of the suggestion on screen
-let opened; // the note on screen: { path, text, sources }
+let opened; // the note on screen: { path, text, version }
+const edits = new Map(); // path -> { text, version, before, leaving }, for the notes in edit mode
 let change; // the approved change on screen
 let query = '';
 let results = [];
@@ -168,6 +169,27 @@ function folder(name) {
       : block('', el('div', { className: 'line quiet' }, 'This folder has no notes.')));
 }
 
+function noteEditor(entry, draft) {
+  const stop = () => { edits.delete(entry.path); render(); };
+  const text = el('textarea', { className: 'page', value: draft.text, ariaLabel: `Text of ${entry.name}` });
+  text.oninput = () => (draft.text = text.value);
+  const save = () => act(async () => {
+    await call('/api/edit', { path: entry.path, text: draft.text, version: draft.version });
+    edits.delete(entry.path);
+    shown = ''; // fetch the note again even if nothing changed
+    await refresh();
+    say(draft.text === draft.before ? 'Nothing to save' : 'Saved');
+  });
+  const cancel = () => { if (draft.text === draft.before) return stop(); draft.leaving = true; render(); };
+  return [
+    el('p', { className: 'quiet' }, '# starts a heading, - a list item, **text** is bold and [[Note name]] is a link.'),
+    text,
+    el('div', { className: 'actions floating' }, draft.leaving
+      ? [el('span', { className: 'quiet' }, 'Discard your changes?'), el('button', { className: 'pill', onclick: stop }, 'Discard'), el('button', { className: 'pill', onclick: () => { draft.leaving = false; render(); } }, 'Keep editing')]
+      : [el('button', { className: 'pill main', onclick: save }, 'Save'), el('button', { className: 'pill', onclick: cancel }, 'Cancel')]),
+  ];
+}
+
 function note() {
   const entry = state.notes.find(({ path }) => path === opened?.path);
   if (!entry) return el('div', { className: 'view reading' }, heading('This note is gone'), el('p', {}, 'It may have been moved or renamed. ', el('a', { className: 'link', href: address('notes') }, 'Browse your notes')));
@@ -176,13 +198,21 @@ function note() {
   const linked = state.notes.filter((other) => other !== entry && (entry.links.includes(other.name) || other.links.includes(entry.name)));
   const status = entry.status && entry.status[0].toUpperCase() + entry.status.slice(1);
   const updated = day(entry.updated);
+  const draft = edits.get(entry.path);
+  const edit = () => {
+    edits.set(entry.path, { text: opened.text, before: opened.text, version: opened.version });
+    render();
+    const area = document.querySelector('textarea');
+    area.setSelectionRange(0, 0);
+    area.focus({ preventScroll: true });
+  };
   return el('div', { className: 'view reading' },
     el('header', {},
       el('nav', { className: 'crumbs quiet', ariaLabel: 'Location' }, el('a', { href: address('notes') }, 'Notes'), icon('next'), el('a', { href: address('folder', top ?? '') }, title(top ?? '')), rest.map((part) => [icon('next'), title(part)])),
-      heading(entry.name),
+      el('div', { className: 'top' }, heading(entry.name), !draft && el('button', { className: 'pill', onclick: edit }, 'Edit')),
       (status || updated) && el('p', { className: 'quiet' }, [status, updated && `${status ? 'updated' : 'Updated'} ${updated}`].filter(Boolean).join(', '))),
-    el('article', { className: 'prose' }, markdown(text, noteAddress)),
-    linked.length > 0 && block('Linked notes', linked.map((other) => noteLine(other, title(folderOf(other.path)[0] ?? '')))));
+    draft ? noteEditor(entry, draft) : el('article', { className: 'prose' }, markdown(text, noteAddress)),
+    !draft && linked.length > 0 && block('Linked notes', linked.map((other) => noteLine(other, title(folderOf(other.path)[0] ?? '')))));
 }
 
 // ---- Inbox
@@ -273,7 +303,7 @@ function inbox() {
   const item = state.waiting.find((entry) => entry.id === current);
   return el('div', { className: 'view reading' }, heading('Inbox'),
     item ? suggestion(item) : block('', el('div', { className: 'line' }, el('div', {}, 'Nothing to review', el('div', { className: 'quiet' }, 'Say "save this to Memoria" in a connected chat, and it shows up here.')))),
-    state.history.length > 0 && block('Approved changes', state.history.map(({ id, title: name, paths, date, undone }) =>
+    state.history.length > 0 && block('Changes', state.history.map(({ id, title: name, paths, date, undone }) =>
       line(address('change', id), name, el('div', { className: 'quiet' }, [...paths.map(fullName), moment(date), undone && 'undone'].filter(Boolean).join(', '))))));
 }
 
@@ -282,7 +312,7 @@ function approved() {
   return el('div', { className: 'view reading' },
     el('header', {}, el('nav', { className: 'crumbs quiet', ariaLabel: 'Location' }, el('a', { href: address('inbox') }, 'Inbox')),
       heading(change?.title ?? 'This change is no longer listed'),
-      change && el('p', { className: 'quiet' }, `From ${change.from}, approved ${moment(change.date)}${change.undone ? ', undone' : ''}`)),
+      change && el('p', { className: 'quiet' }, `${change.from ? `From ${change.from}, approved` : 'Saved'} ${moment(change.date)}${change.undone ? ', undone' : ''}`)),
     change && el('section', { className: 'card' }, change.notes.map(sheet),
       !change.undone && el('div', { className: 'actions' }, el('button', { className: 'pill', onclick: undo }, 'Undo this change'))));
 }
@@ -362,7 +392,8 @@ await act(refresh);
 // Waits while something is being written or decided, so nothing moves under the user's hands.
 const check = () => {
   const writing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
-  if (!busy && !document.hidden && !writing && ![...drafts.values()].some((draft) => draft.editing || draft.rejecting)) act(refresh);
+  if (!busy && !document.hidden && !writing && !edits.has(route()[1]) && ![...drafts.values()].some((draft) => draft.editing || draft.rejecting)) act(refresh);
 };
 setInterval(check, 10_000);
 document.addEventListener('visibilitychange', check);
+addEventListener('beforeunload', (event) => { if ([...edits.values()].some((draft) => draft.text !== draft.before)) event.preventDefault(); });

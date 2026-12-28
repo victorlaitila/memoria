@@ -5,8 +5,10 @@ import { ChangeError, type FileChange } from './changes.ts';
 
 const run = promisify(execFile);
 const APPROVED = 'Approved: ';
+const EDITED = 'Edited: ';
 const UNDID = 'Undoes: ';
 
+/** `from` is empty for the user's own edits. */
 export type HistoryItem = { id: string; title: string; date: string; from: string; paths: string[]; undone: boolean };
 
 /** The vault's version history: a local git repository that never leaves the computer. */
@@ -35,9 +37,17 @@ export class History {
     if (await this.git('status', '--porcelain')) await this.git('commit', '--quiet', '-m', 'Edits made outside Memoria');
   }
 
-  async saveApproval(title: string, from: string, paths: string[]) {
+  private async commit(paths: string[], ...message: string[]) {
     await this.git('add', '--', ...paths);
-    await this.git('commit', '--quiet', '-m', APPROVED + title, '-m', `From: ${from}`, '--', ...paths);
+    await this.git('commit', '--quiet', ...message.flatMap((part) => ['-m', part]), '--', ...paths);
+  }
+
+  saveApproval(title: string, from: string, paths: string[]) {
+    return this.commit(paths, APPROVED + title, `From: ${from}`);
+  }
+
+  saveEdit(name: string, path: string) {
+    return this.commit([path], EDITED + name);
   }
 
   async discard(paths: string[]) {
@@ -47,15 +57,15 @@ export class History {
   async recent(): Promise<HistoryItem[]> {
     if (!(await this.git('rev-parse', '--verify', '--quiet', 'HEAD').catch(() => ''))) return [];
     // shortcut: an undo older than the last 100 approvals and undos is not recognised, page through the log when that matters
-    const log = await this.git('log', '-100', '-E', `--grep=^(${APPROVED}|${UNDID})`, '--name-only', '--format=%x1e%H%x1f%aI%x1f%s%x1f%b%x1f');
+    const log = await this.git('log', '-100', '-E', `--grep=^(${APPROVED}|${EDITED}|${UNDID})`, '--name-only', '--format=%x1e%H%x1f%aI%x1f%s%x1f%b%x1f');
     const entries = log.split('\x1e').slice(1).map((entry) => entry.split('\x1f'));
     const undone = new Set(entries.flatMap(([, , , body]) => [...body!.matchAll(/^Undoes: ([0-9a-f]+)$/gm)].map((m) => m[1])));
     return entries
-      .filter(([, , subject]) => subject!.startsWith(APPROVED))
+      .filter(([, , subject]) => subject!.startsWith(APPROVED) || subject!.startsWith(EDITED))
       .slice(0, 20)
       .map(([id, date, subject, body, files]) => ({
         id: id!,
-        title: subject!.slice(APPROVED.length),
+        title: subject!.startsWith(EDITED) ? 'Your edit' : subject!.slice(APPROVED.length),
         date: date!,
         from: /^From: (.*)$/m.exec(body!)?.[1] ?? '',
         paths: files!.trim().split('\n'),
@@ -63,7 +73,7 @@ export class History {
       }));
   }
 
-  /** The notes before and after one approved change. */
+  /** The notes before and after one listed change. */
   async changed(id: string): Promise<{ item: HistoryItem; files: FileChange[] }> {
     const item = (await this.recent()).find((entry) => entry.id === id); // only listed changes, so an id can't reach anything else
     if (!item) throw new ChangeError('This change is no longer in the list.');

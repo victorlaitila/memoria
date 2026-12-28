@@ -55,7 +55,7 @@ function describeOverview(notes: Note[]) {
 export const toolNames = (canSuggest: boolean) => ['overview', 'search', 'read', ...(canSuggest ? ['suggest'] : [])];
 
 export function createServer(vault: Vault, inbox?: Inbox) {
-  const server = new McpServer({ name: 'memoria', version: '0.6.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
+  const server = new McpServer({ name: 'memoria', version: '0.7.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
 
   server.registerTool(
     'overview',

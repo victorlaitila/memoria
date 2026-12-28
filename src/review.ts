@@ -51,6 +51,7 @@ const parts = (content: string) => {
 const links = (text: string) => [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]!.trim());
 const changedOnly = (rows: Row[]) => rows.filter((row) => row.kind === 'add' || row.kind === 'remove');
 
+const fingerprint = (content: string) => createHash('sha256').update(content).digest('hex');
 const marked = ({ name, path, before, after }: FileChange) => ({
   name,
   path,
@@ -130,7 +131,7 @@ export class Review {
     }
     return {
       // Approving sends this back, so what gets saved is what was on the screen.
-      version: createHash('sha256').update(JSON.stringify(files)).digest('hex'),
+      version: fingerprint(JSON.stringify(files)),
       warnings,
       notes: files.map(marked),
     };
@@ -172,10 +173,44 @@ export class Review {
   async note(path: string) {
     const note = (await this.reader.notes()).find((n) => n.path === path);
     if (!note) throw new ChangeError('This note is no longer in the knowledge bank.');
-    return { path, text: note.body, sources: note.sources };
+    const content = await readFile(join(this.reader.root, path), 'utf8');
+    return { path, text: parts(content).body.trim(), version: fingerprint(content) };
   }
 
-  /** An approved change, marked in its notes the same way as when it was approved. */
+  /** Saves the user's own edit. The metadata stays as it is, except for the date. */
+  edit(path: string, text: string, version: string) {
+    return this.inOrder(async () => {
+      const note = (await this.reader.notes()).find((n) => n.path === path);
+      if (!note) throw new ChangeError('This note is no longer in the knowledge bank.');
+      const before = await readFile(join(this.reader.root, path), 'utf8');
+      if (fingerprint(before) !== version) throw new ChangeError('This note was changed somewhere else while you were editing. Copy your text, cancel, and edit the new version.');
+      const { meta, body } = parts(before);
+      const wanted = text.replaceAll('\r\n', '\n').trim();
+      if (!wanted) throw new ChangeError("A note can't be empty.");
+      if (wanted === body.trim()) return;
+      const [, start, end] = /^(\s*)[\s\S]*?(\s*)$/.exec(body)!;
+      const after = meta.replace(/^updated:.*$/m, `updated: ${new Date().toLocaleDateString('sv')}`) + start + wanted + (end || '\n');
+      await this.save([{ path, name: note.name, before, after: before.includes('\r\n') ? after.replaceAll('\n', '\r\n') : after }], () => this.history.saveEdit(note.name, path));
+    });
+  }
+
+  /** Writes the files and records them in the history, or leaves everything as it was. */
+  private async save(files: FileChange[], record: () => Promise<void>) {
+    await this.history.saveOtherEdits();
+    try {
+      for (const { path, after } of files) {
+        const target = join(this.vault.root, path);
+        await writeFile(`${target}.tmp`, after);
+        await rename(`${target}.tmp`, target); // never leaves a half-written note
+      }
+      await record();
+    } catch (error) {
+      await this.history.discard(files.map((file) => file.path));
+      throw error;
+    }
+  }
+
+  /** An earlier change, marked in its notes the same way as when it was approved. */
   async change(id: string) {
     const { item, files } = await this.history.changed(id);
     return { ...item, notes: files.map(marked) };
@@ -194,19 +229,7 @@ export class Review {
       const { title } = await this.load(id);
       const { from, files, preview } = await this.work(id, changes);
       if (preview.version !== version) throw new ChangeError('The note has changed since you opened this. Check the change again.');
-      await this.history.saveOtherEdits();
-      const paths = files.map((file) => file.path);
-      try {
-        for (const { path, after } of files) {
-          const target = join(this.vault.root, path);
-          await writeFile(`${target}.tmp`, after);
-          await rename(`${target}.tmp`, target); // never leaves a half-written note
-        }
-        await this.history.saveApproval(title, from, paths);
-      } catch (error) {
-        await this.history.discard(paths);
-        throw error;
-      }
+      await this.save(files, () => this.history.saveApproval(title, from, files.map((file) => file.path)));
       await rm(join(this.folder, id));
     });
   }

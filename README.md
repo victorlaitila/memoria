@@ -59,18 +59,18 @@ A suggestion can include exact changes: text to add to a section, or text to rep
 
 ### Review suggestions
 
-The dashboard has four places. Home shows what is new, Notes has every folder and a search, Connections shows what each AI tool can see and do (give each one a name with `--client`), and Inbox has the suggestions, with each change marked in the note itself. You can read the whole vault here, except the inbox folder, but approved suggestions can only change the folders you pass with `--allow`. You can approve, edit or reject it, and undo it later. Approved changes are listed in the Inbox, and each one opens to show what it changed.
+The dashboard has four places. Home shows what is new, Notes has every folder and a search, Connections shows what each AI tool can see and do (give each one a name with `--client`), and Inbox has the suggestions, with each change marked in the note itself. You can read the whole vault here, except the inbox folder, but approved suggestions can only change the folders you pass with `--allow`. You can approve, edit or reject it, and undo it later. Every note also has an Edit button for changing it yourself. Approved changes and your own edits are listed in the Inbox, and each one opens to show what it changed.
 
 ```bash
 cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore
 npm run dashboard -- --vault /path/to/vault --allow Career --inbox Inbox
 ```
 
-Then open http://localhost:4747. The vault needs its own git repository, because every approval is saved as a version. Edits you made elsewhere are saved separately first. Without the `.gitignore` line, rejected suggestions would stay in the history.
+Then open http://localhost:4747. The vault needs its own git repository, because every approval and edit is saved as a version. Edits you made elsewhere are saved separately first. Without the `.gitignore` line, rejected suggestions would stay in the history.
 
 On a Mac, `mac/build.sh` with the same options builds `~/Applications/Memoria.app`. Opening the app starts the dashboard, quitting it stops the dashboard, and it opens in the background when you log in.
 
-If a note changes between showing and approving, nothing is saved and you see the new result first. The dashboard only accepts connections from the same computer. It can't create notes or remove text without replacing it.
+If a note changes between showing and approving, nothing is saved and you see the new result first. The dashboard only accepts connections from the same computer. It can't create, rename or delete notes, and the metadata at the top of a note is only changed for the date.
 
 Treat suggestions as untrusted: a chat can misunderstand you, or be influenced by a web page it has read.
 

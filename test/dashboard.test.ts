@@ -208,6 +208,31 @@ test('the dashboard shows what each connection can really see and do, and when i
   assert.equal(((await state()) as unknown as { connections: Shown[] }).connections.length, 1);
 });
 
+test("the user's own edits keep the metadata, are listed and can be undone", async () => {
+  type Opened = { text: string; version: string };
+  const open = async (path: string) => (await post('/api/note', { path })).body as unknown as Opened;
+  const save = async (path: string, text: string, version: string) => (await post('/api/edit', { path, text, version })).status;
+  const path = 'Private/Health.md'; // readable and editable here, although no suggestion can reach it
+  const original = await note(path);
+  const { text, version } = await open(path);
+  assert.ok(original.includes(text) && !text.startsWith('---'));
+
+  assert.equal(await save(path, '  ', version), 409);
+  assert.equal(await save(path, text, version), 200);
+  assert.equal(await note(path), original);
+
+  assert.equal(await save(path, `${text}\n\n## New part\n\nMore.`, version), 200);
+  const today = new Date().toLocaleDateString('sv');
+  assert.equal(await note(path), original.replace(/^updated:.*$/m, `updated: ${today}`).trimEnd() + '\n\n## New part\n\nMore.\n');
+  assert.equal(await save(path, 'Based on an old version', version), 409);
+  for (const wrong of ['../x.md', '.gitignore', 'Inbox/x.md', 'New.md']) assert.equal(await save(wrong, 'x', version), 409);
+
+  const { id, title, from, paths } = (await state()).history[0]!;
+  assert.deepEqual([title, from, paths], ['Your edit', '', [path]]);
+  assert.equal((await post('/api/undo', { id })).status, 200);
+  assert.equal(await note(path), original);
+});
+
 test('other websites and made-up file names are refused', async () => {
   await suggest('Safe', [add('- One lock')]);
   const { id } = await waiting('Safe');
