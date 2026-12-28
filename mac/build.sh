@@ -14,8 +14,8 @@ node=${NODE:-$(command -v node)}
 
 mkdir "$work/icon.iconset"
 for size in 16 32 128 256 512; do
-  sips -s format png -z $size $size icon.svg --out "$work/icon.iconset/icon_${size}x$size.png" >/dev/null
-  sips -s format png -z $((size * 2)) $((size * 2)) icon.svg --out "$work/icon.iconset/icon_${size}x$size@2x.png" >/dev/null
+  sips -s format png -z $size $size ../src/web/icon.svg --out "$work/icon.iconset/icon_${size}x$size.png" >/dev/null
+  sips -s format png -z $((size * 2)) $((size * 2)) ../src/web/icon.svg --out "$work/icon.iconset/icon_${size}x$size@2x.png" >/dev/null
 done
 
 osacompile -s -o "$work/Memoria.app" Memoria.applescript # -s keeps the app open until the user quits it

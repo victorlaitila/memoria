@@ -2,38 +2,61 @@ import { DurableObject, env } from 'cloudflare:workers';
 import { AuthorizationError, CimdFetchError, OAuthProvider, type ConsentDescription, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { createServer } from '../../src/server.ts';
+import { answer, HEADERS } from '../../src/api.ts';
+import { Review } from '../../src/review.ts';
+import { createServer, toolNames } from '../../src/server.ts';
 import { SqlStore, type Sql } from '../../src/sql-store.ts';
 import { Inbox } from '../../src/suggestions.ts';
-import { Vault } from '../../src/vault.ts';
+import { Vault, WholeVault } from '../../src/vault.ts';
 import notes from './notes.json';
 
-type Storage = { sql: Sql; transactionSync<T>(work: () => T): T };
+type Storage = { sql: Sql; kv: { get<T>(key: string): T | undefined; put(key: string, value: unknown): void }; transactionSync<T>(work: () => T): T };
 type DurableObjectState = { storage: Storage; blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T> };
-type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): { fetch(request: Request): Promise<Response> } } };
+type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): Pick<Memoria, 'fetch' | 'dashboard'> }; ASSETS: { fetch(url: string): Promise<Response> } };
 const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as Record<'PUBLIC_URL' | 'TEAM_DOMAIN' | 'POLICY_AUD' | 'OWNER_EMAIL', string>;
 for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL })) {
   if (!value) throw new Error(`The setting ${name} is missing.`); // without it, a check below could pass for anyone
 }
 
+/** What ChatGPT can read. The dashboard shows the user everything. */
+const SCOPE = ['Career', 'Projects', 'Filler'];
+const INBOX = 'Inbox';
+
 /** Keeps the notes and works with them. A Worker on the free plan gets 10 ms per request, which is too little for this. */
 export class Memoria extends DurableObject {
   private readonly mcp: ReturnType<typeof createMcpHandler>;
+  private readonly review: Review;
+  private readonly storage: Storage;
 
   constructor(state: DurableObjectState, bindings: Env) {
     super(state, bindings);
+    this.storage = state.storage;
     const store = new SqlStore(state.storage.sql, (work) => state.storage.transactionSync(work));
     // shortcut: starts with made-up notes; the sync with the Mac replaces this
     state.blockConcurrencyWhile(async () => {
       if (!(await store.list()).length) for (const [path, content] of Object.entries(notes)) await store.create(path, content);
     });
-    const vault = new Vault(store, ['Career', 'Projects', 'Filler']);
-    const inbox = new Inbox(store, 'Inbox', 'ChatGPT');
+    const vault = new Vault(store, SCOPE);
+    const inbox = new Inbox(store, INBOX, 'ChatGPT');
+    this.review = new Review(vault, new WholeVault(store, INBOX), INBOX, store, async (all) => {
+      const seen = this.storage.kv.get<{ started: string; used?: string }>('ChatGPT');
+      return seen ? [{ client: 'ChatGPT', tools: toolNames(true), ...seen, sees: all.filter((note) => vault.isAllowed(note.path)).map((note) => note.path) }] : [];
+    });
     this.mcp = createMcpHandler(() => createServer(vault, inbox));
   }
 
-  override fetch(request: Request) {
-    return this.mcp.fetch(request);
+  /** Requests from ChatGPT, which can only read and suggest. */
+  override async fetch(request: Request) {
+    const text = await request.text();
+    const now = new Date().toISOString();
+    const seen = this.storage.kv.get<object>('ChatGPT') ?? { started: now };
+    this.storage.kv.put('ChatGPT', { ...seen, ...(text.includes('"tools/call"') && { used: now }) });
+    return this.mcp.fetch(new Request(request, { body: text || null }));
+  }
+
+  /** Requests from the user's dashboard, which can also change notes. Only for a checked login. */
+  dashboard(method: string, action: string, text: string) {
+    return answer(this.review, method, action, text);
   }
 }
 
@@ -67,6 +90,21 @@ Access goes to <b>${escape(details.redirectHost)}</b>.${details.redirectIsLoopba
 <form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
 <button name="decision" value="approve">Allow</button> <button name="decision" value="deny">Deny</button></form></body></html>`;
 
+const FILES = ['app.js', 'icon.svg', 'markdown.js', 'network.js', 'style.css'];
+
+async function dashboard(request: Request, env: Env, path: string) {
+  const send = (status: number, body: unknown) => Response.json(body, { status, headers: HEADERS });
+  if (request.method === 'GET' && (path === '' || FILES.includes(path))) {
+    const file = await env.ASSETS.fetch(`${PUBLIC_URL}/${path || 'index.html'}`);
+    return new Response(file.body, { status: file.status, headers: { ...HEADERS, 'content-type': file.headers.get('content-type') ?? 'text/plain' } });
+  }
+  if (!path.startsWith('api/')) return send(404, { error: 'Not found.' });
+  // Other websites open in the same browser must not be able to change anything.
+  if (request.method !== 'GET' && (request.headers.get('origin') !== PUBLIC_URL || request.headers.get('content-type') !== 'application/json')) return send(403, { error: 'Not allowed.' });
+  const { status, body } = await env.MEMORIA.getByName('main').dashboard(request.method, path.slice('api/'.length), await request.text());
+  return send(status, body);
+}
+
 async function authorize(request: Request, oauth: OAuthHelpers) {
   if (request.method === 'POST') {
     const form = await request.formData();
@@ -89,8 +127,11 @@ export default new OAuthProvider<Env>({
   apiHandler: { fetch: (request: Request, env: Env) => env.MEMORIA.getByName('main').fetch(request) },
   defaultHandler: {
     async fetch(request: Request, env: Env) {
-      if (new URL(request.url).pathname !== '/authorize') return new Response('Not found', { status: 404 });
+      const { pathname } = new URL(request.url);
+      if (pathname === '/' || pathname === '/app') return Response.redirect(`${PUBLIC_URL}/app/`, 302);
+      if (pathname !== '/authorize' && !pathname.startsWith('/app/')) return new Response('Not found', { status: 404 });
       if (!(await isOwner(request))) return new Response('Only the owner can open this page.', { status: 403 });
+      if (pathname !== '/authorize') return dashboard(request, env, pathname.slice('/app/'.length));
       try {
         return await authorize(request, env.OAUTH_PROVIDER);
       } catch (error) {

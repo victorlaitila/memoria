@@ -25,9 +25,9 @@ const ask = (uri: string) => `${server.authorization_endpoint}?${new URLSearchPa
   code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
 })}`;
 if (process.argv[2]) {
-  for (const headers of [{}, { 'Cf-Access-Jwt-Assertion': 'made-up' }]) {
-    const { status, headers: { location } } = await fetch(ask(redirect), { redirect: 'manual', headers }).then((r) => ({ status: r.status, headers: { location: r.headers.get('location') ?? '' } }));
-    assert.ok(status === 403 || (status === 302 && new URL(location).hostname.endsWith('.cloudflareaccess.com')), `${status} ${location}`);
+  for (const [url, headers] of [ask(redirect), `${base}/app/`, `${base}/app/app.js`, `${base}/app/api/state`].flatMap((url) => [{}, { 'Cf-Access-Jwt-Assertion': 'made-up' }].map((headers) => [url, headers] as const))) {
+    const { status, headers: { location } } = await fetch(url, { redirect: 'manual', headers }).then((r) => ({ status: r.status, headers: { location: r.headers.get('location') ?? '' } }));
+    assert.ok(status === 403 || (status === 302 && new URL(location).hostname.endsWith('.cloudflareaccess.com')), `${url} ${status} ${location}`);
   }
   console.log('closed to anyone who is not logged in');
   process.exit();
@@ -51,6 +51,10 @@ for (const [name, value] of Object.entries(refusedProofs)) {
   for (const method of ['GET', 'POST']) {
     const { status } = await fetch(ask(redirect), { method, headers: value ? { 'Cf-Access-Jwt-Assertion': value } : {}, ...(method === 'POST' && { body: new URLSearchParams({ decision: 'approve' }) }) });
     assert.equal(status, 403, `${method} with login proof: ${name}`);
+    for (const path of ['', 'app.js', 'index.html', 'api/state', 'api/edit', 'api/note']) {
+      const { status } = await fetch(`${base}/app/${path}`, { method, headers: { 'Content-Type': 'application/json', Origin: base, ...(value && { 'Cf-Access-Jwt-Assertion': value }) }, ...(method === 'POST' && { body: '{}' }) });
+      assert.equal(status, 403, `${method} /app/${path} with login proof: ${name}`);
+    }
   }
 }
 console.log('only the owner gets in');
@@ -96,4 +100,28 @@ for (const [name, args, expected] of tools) {
   }
   console.log(`${name}: works, ${times.join(' ')} ms including the network`);
 }
+// The dashboard, with the suggestion that was just made.
+const app = async (path: string, body?: object, headers: object = {}) => {
+  const response = await fetch(`${base}/app/${path}`, body ? { method: 'POST', body: JSON.stringify(body), headers: { ...login, 'Content-Type': 'application/json', Origin: base, ...headers } } : { headers: login });
+  return { status: response.status, headers: response.headers, text: await response.text() };
+};
+for (const file of ['', 'app.js', 'markdown.js', 'network.js', 'style.css', 'icon.svg']) {
+  const { status, headers } = await app(file);
+  assert.equal(status, 200, file);
+  assert.match(headers.get('content-security-policy')!, /default-src 'none'/);
+}
+for (const outside of ['/app.js', '/index.html', '/api/state', '/icon.svg']) assert.equal((await fetch(base + outside, { headers: login })).status, 404, outside);
+const change = { action: 'add', note: 'Plant Watering Robot', section: 'Next steps', text: 'Paint it.' };
+assert.equal((await app('api/undo', { id: 'x' }, { Origin: 'https://evil.example' })).status, 403);
+assert.equal((await app('api/undo', { id: 'x' }, { 'Content-Type': 'text/plain' })).status, 403);
+const state = async () => JSON.parse((await app('api/state')).text);
+const { waiting, connections } = await state();
+assert.ok(connections[0].used && connections[0].sees.length === 54, JSON.stringify(connections));
+const { id } = waiting.at(-1);
+const { version } = JSON.parse((await app('api/preview', { id, changes: [change] })).text);
+assert.equal((await app('api/approve', { id, changes: [change], version })).status, 200);
+assert.match((await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text, /Paint it\./);
+assert.equal((await app('api/undo', { id: (await state()).history[0].id })).status, 200);
+assert.doesNotMatch((await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text, /Paint it\./);
+console.log('dashboard: works, and an approved change reaches ChatGPT until it is undone');
 access.close();

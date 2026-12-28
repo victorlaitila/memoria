@@ -5,7 +5,7 @@ import { join } from 'node:path';
 const demo = join(import.meta.dirname, '../demo-vault');
 const notes: Record<string, string> = {};
 for (const path of readdirSync(demo, { recursive: true, encoding: 'utf8' })) {
-  if (path.endsWith('.md') && !path.startsWith('Private')) notes[path] = readFileSync(join(demo, path), 'utf8');
+  if (path.endsWith('.md') ) notes[path] = readFileSync(join(demo, path), 'utf8');
 }
 const words = 'robot balcony tomato sensor pump garden battery winter plan notes travel museum harbour coffee bicycle weekend budget recipe forest signal'.split(' ');
 let seed = 1;

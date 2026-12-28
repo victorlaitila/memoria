@@ -38,10 +38,12 @@ let timer;
 async function call(path, body) {
   let response;
   try {
-    response = await fetch(path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    response = await fetch(path, { redirect: 'manual', ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   } catch {
-    throw new Error("Memoria isn't running. Open the Memoria app and try again.");
+    throw new Error(location.hostname === 'localhost' ? "Memoria isn't running. Open the Memoria app and try again." : "Memoria can't be reached. Check your internet connection.");
   }
+  // Online, Cloudflare answers with its login page once the login has run out.
+  if (response.type === 'opaqueredirect') throw new Error('Your login has run out. Copy any unsaved text, then reload the page.');
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   return data;
@@ -66,7 +68,7 @@ async function act(work) {
 }
 
 async function refresh() {
-  const next = await call('/api/state');
+  const next = await call('api/state');
   const text = JSON.stringify(next);
   if (text === shown) return;
   shown = text;
@@ -147,7 +149,7 @@ function notes() {
   input.oninput = async () => {
     const asked = (query = input.value);
     try {
-      const found = asked.trim() ? await call('/api/search', { query: asked }) : [];
+      const found = asked.trim() ? await call('api/search', { query: asked }) : [];
       if (asked !== query) return; // an older, slower answer
       results = found;
       fill();
@@ -174,7 +176,7 @@ function noteEditor(entry, draft) {
   const text = el('textarea', { className: 'page', value: draft.text, ariaLabel: `Text of ${entry.name}` });
   text.oninput = () => (draft.text = text.value);
   const save = () => act(async () => {
-    await call('/api/edit', { path: entry.path, text: draft.text, version: draft.version });
+    await call('api/edit', { path: entry.path, text: draft.text, version: draft.version });
     edits.delete(entry.path);
     shown = ''; // fetch the note again even if nothing changed
     await refresh();
@@ -242,7 +244,7 @@ function editor(item, draft) {
     forms,
     el('div', { className: 'actions' },
       el('button', { className: 'pill main', onclick: () => act(async () => {
-        draft.preview = await call('/api/preview', { id: item.id, changes: draft.changes });
+        draft.preview = await call('api/preview', { id: item.id, changes: draft.changes });
         draft.editing = false;
         render();
       }) }, 'Show the result'),
@@ -271,13 +273,13 @@ function suggestion(item) {
   const problem = draft?.preview ? undefined : item.problem;
   const move = (by, drawing, name) => el('button', { className: 'round', ariaLabel: name, title: name, onclick: () => { current = state.waiting[(index + by + count) % count].id; render(); } }, icon(drawing));
   const reject = () => act(async () => {
-    await call('/api/reject', { id: item.id });
+    await call('api/reject', { id: item.id });
     await refresh();
     say('Rejected');
   });
   const approve = () => act(async () => {
     try {
-      await call('/api/approve', { id: item.id, changes: draft?.changes ?? item.changes, version: preview.version });
+      await call('api/approve', { id: item.id, changes: draft?.changes ?? item.changes, version: preview.version });
       say('Approved and saved');
     } finally {
       if (draft) draft.preview = undefined; // an outdated preview must not stay on screen
@@ -308,7 +310,7 @@ function inbox() {
 }
 
 function approved() {
-  const undo = () => act(async () => { await call('/api/undo', { id: change.id }); await refresh(); say('Undone'); });
+  const undo = () => act(async () => { await call('api/undo', { id: change.id }); await refresh(); say('Undone'); });
   return el('div', { className: 'view reading' },
     el('header', {}, el('nav', { className: 'crumbs quiet', ariaLabel: 'Location' }, el('a', { href: address('inbox') }, 'Inbox')),
       heading(change?.title ?? 'This change is no longer listed'),
@@ -350,7 +352,7 @@ function navigation(place, name) {
   const tab = (href, drawing, text, active, extra) => { const link = el('a', { className: 'tab', href }, icon(drawing), text, extra); if (active) link.setAttribute('aria-current', 'page'); return link; };
   // On a phone the folder list is hidden, so Notes stays marked there; on a computer the folder is marked too.
   $('nav').replaceChildren(
-    el('a', { className: 'brand', href: '#/' }, el('img', { src: '/icon.svg', alt: '' }), 'Memoria'),
+    el('a', { className: 'brand', href: '#/' }, el('img', { src: 'icon.svg', alt: '' }), 'Memoria'),
     tab('#/', 'home', 'Home', !place),
     tab(address('inbox'), 'inbox', 'Inbox', ['inbox', 'change'].includes(place), count > 0 && el('span', { className: 'badge', ariaLabel: `${count} waiting` }, count)),
     tab(address('notes'), 'notes', 'Notes', inNotes),
@@ -371,8 +373,8 @@ function render() {
 /** Fetches the note first when one is on screen, so an old version is never shown. */
 async function show() {
   const [place, path] = route();
-  if (place === 'note') opened = await call('/api/note', { path }).catch(() => undefined);
-  if (place === 'change') change = await call('/api/change', { id: path }).catch(() => undefined);
+  if (place === 'note') opened = await call('api/note', { path }).catch(() => undefined);
+  if (place === 'change') change = await call('api/change', { id: path }).catch(() => undefined);
   render();
 }
 
