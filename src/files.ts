@@ -1,5 +1,5 @@
-import { readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 
 /** Where the notes are kept: a folder on the Mac, or a database online. Paths are relative and use "/". */
 export interface Files {
@@ -10,6 +10,9 @@ export interface Files {
   create(path: string, content: string): Promise<boolean>;
   remove(path: string): Promise<void>;
 }
+
+/** Whether `list` could return this path. Checked before writing to a path that came from somewhere else. */
+export const isNotePath = (path: string) => path.endsWith('.md') && !/[\\\0]/.test(path) && path.split('/').every((part) => part && !part.startsWith('.'));
 
 export class DiskFiles implements Files {
   readonly root: string;
@@ -39,6 +42,15 @@ export class DiskFiles implements Files {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
       throw error;
     }
+  }
+
+  /** Replaces a note, or adds it. Never leaves it half-written. */
+  async write(path: string, content: string) {
+    if (!isNotePath(path)) throw new Error(`Not a path for a note: ${path}`);
+    const target = join(this.root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(`${target}.tmp`, content);
+    await rename(`${target}.tmp`, target);
   }
 
   async remove(path: string) {

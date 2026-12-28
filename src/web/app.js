@@ -116,14 +116,17 @@ function folders() {
 }
 const folderLines = () => folders().map((folder) => line(address('folder', folder.name), title(folder.name), el('div', { className: 'quiet' }, plural(folder.notes.length, 'note')), 'folder'));
 
+const clashes = () => state.sync?.clashes ?? [];
+const toReview = () => state.waiting.length + clashes().length;
+
 // ---- Home
 function home() {
-  const count = state.waiting.length;
+  const count = toReview();
   const links = new Set(state.notes.flatMap((note) => note.links.filter((to) => to !== note.name).map((to) => [note.name, to].sort().join('\n')))).size;
   const recent = state.notes.filter((note) => note.updated).sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name));
   return el('div', { className: 'view' },
     el('header', {},
-      heading(count ? `${plural(count, 'suggestion')} to review` : 'Everything is up to date'),
+      heading(count ? `${plural(count, clashes().length ? 'thing' : 'suggestion')} to review` : 'Everything is up to date'),
       el('p', { className: 'quiet' }, `${plural(state.notes.length, 'note')} and ${plural(links, 'link')} in your knowledge bank`),
       count > 0 && el('div', { className: 'actions' }, el('a', { className: 'pill main', href: address('inbox') }, 'Review'))),
     recent.length > 0 && block('Recently updated', recent.slice(0, 6).map((note) => noteLine(note, day(note.updated)))),
@@ -301,10 +304,32 @@ function suggestion(item) {
     draft?.editing ? editor(item, draft) : [preview?.notes.map(sheet), preview?.warnings.map((text) => el('p', { className: 'notice' }, text)), el('div', { className: 'actions' }, buttons)]);
 }
 
+/** Notes that changed both on the Mac and online, where only the user can say which version is right. */
+function clashCards() {
+  const all = clashes();
+  const choose = (notes, keep) => act(async () => {
+    await call('api/resolve', { notes: notes.map(({ path, version }) => ({ path, version })), keep });
+    await refresh();
+    say(clashes().some((clash) => notes.some((note) => note.path === clash.path)) ? state.sync.problem ?? 'Not saved yet, try again' : 'Saved');
+  });
+  const buttons = (notes, suffix = '') => el('div', { className: 'actions' },
+    el('button', { className: 'pill', onclick: () => choose(notes, 'mac') }, `Keep Mac version${suffix}`),
+    el('button', { className: 'pill', onclick: () => choose(notes, 'online') }, `Keep online version${suffix}`));
+  return [
+    all.length > 1 && el('section', { className: 'card' }, el('h2', {}, `${all.length} notes differ`), el('p', { className: 'quiet' }, 'Choose for each note below, or for all of them at once.'), buttons(all, 's')),
+    ...all.map((clash) => el('section', { className: 'card' },
+      el('h2', {}, clash.name),
+      el('p', { className: 'quiet' }, clash.deleted
+        ? `Deleted ${clash.deleted === 'mac' ? 'on the Mac' : 'online'}. Keep the ${clash.deleted === 'mac' ? 'online version' : "Mac's version"} to bring it back.`
+        : 'Changed both on the Mac and online. Green is only on the Mac, crossed out is only online.'),
+      !clash.deleted && sheet(clash), buttons([clash]))),
+  ];
+}
+
 function inbox() {
   const item = state.waiting.find((entry) => entry.id === current);
-  return el('div', { className: 'view reading' }, heading('Inbox'),
-    item ? suggestion(item) : block('', el('div', { className: 'line' }, el('div', {}, 'Nothing to review', el('div', { className: 'quiet' }, 'Say "save this to Memoria" in a connected chat, and it shows up here.')))),
+  return el('div', { className: 'view reading' }, heading('Inbox'), clashCards(),
+    item ? suggestion(item) : !clashes().length && block('', el('div', { className: 'line' }, el('div', {}, 'Nothing to review', el('div', { className: 'quiet' }, 'Say "save this to Memoria" in a connected chat, and it shows up here.')))),
     state.history.length > 0 && block('Changes', state.history.map(({ id, title: name, paths, date, undone }) =>
       line(address('change', id), name, el('div', { className: 'quiet' }, [...paths.map(fullName), moment(date), undone && 'undone'].filter(Boolean).join(', '))))));
 }
@@ -342,11 +367,13 @@ function connection({ client, tools, started, used, sees }) {
 
 const connectionsPage = () => el('div', { className: 'view reading' },
   el('header', {}, heading('Connections'), el('p', { className: 'quiet' }, 'AI tools that have connected to Memoria. None of them can change or delete your notes.')),
+  state.sync && el('section', { className: 'card' }, el('h2', {}, 'Online version'),
+    el('p', { className: 'quiet' }, [state.sync.last && `Last synced ${moment(state.sync.last)}`, state.sync.problem].filter(Boolean).join('. ') || 'Syncing for the first time')),
   state.connections.length ? state.connections.map(connection) : block('', el('div', { className: 'line quiet' }, 'No AI tool has connected yet.')));
 
 // ---- The page
 function navigation(place, name) {
-  const count = state.waiting.length;
+  const count = toReview();
   const inNotes = ['notes', 'folder', 'note'].includes(place);
   const folderName = place === 'folder' ? name : place === 'note' ? folderOf(name)[0] ?? '' : undefined;
   const tab = (href, drawing, text, active, extra) => { const link = el('a', { className: 'tab', href }, icon(drawing), text, extra); if (active) link.setAttribute('aria-current', 'page'); return link; };
@@ -362,7 +389,7 @@ function navigation(place, name) {
 
 function render() {
   const [place = '', name = ''] = route();
-  const count = state.waiting.length;
+  const count = toReview();
   document.title = `${count ? `(${count}) ` : ''}Memoria`;
   navigation(place, name);
   const views = { inbox, notes, note, change: approved, connections: connectionsPage, folder: () => folder(name) };

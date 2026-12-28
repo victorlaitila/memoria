@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { answer, HEADERS, MAX_LENGTH } from './api.ts';
@@ -7,6 +8,7 @@ import { connections } from './connections.ts';
 import { DiskFiles } from './files.ts';
 import { GitHistory } from './history.ts';
 import { Review } from './review.ts';
+import { OnlineRemote, Sync } from './sync.ts';
 import { Vault, WholeVault } from './vault.ts';
 
 async function readText(request: IncomingMessage) {
@@ -22,10 +24,12 @@ try {
       vault: { type: 'string' },
       allow: { type: 'string', multiple: true, default: [] },
       inbox: { type: 'string' },
+      sync: { type: 'string' },
+      'sync-key': { type: 'string', default: join(homedir(), '.config/memoria/sync.key') },
       port: { type: 'string', default: '4747' },
     },
   });
-  if (!values.vault || !values.inbox) throw new Error('Usage: node src/dashboard.ts --vault <path> --allow <folder or note> [--allow ...] --inbox <folder> [--port 4747]');
+  if (!values.vault || !values.inbox) throw new Error('Usage: node src/dashboard.ts --vault <path> --allow <folder or note> [--allow ...] --inbox <folder> [--port 4747] [--sync <address of the online version> [--sync-key <file>]]');
   const root = resolve(values.vault);
   const notes = new DiskFiles(root);
   const vault = new Vault(notes, values.allow);
@@ -34,7 +38,13 @@ try {
   const folder = await notes.folder(values.inbox, '--inbox');
   const history = new GitHistory(root);
   await history.check();
-  const review = new Review(vault, new WholeVault(notes, folder), folder, history, (all) => connections(root, all));
+  const sync = values.sync ? new Sync(notes, history, new OnlineRemote(values.sync, (await readFile(values['sync-key'], 'utf8')).trim()), join(root, '.memoria/sync.json')) : undefined;
+  const review = new Review(vault, new WholeVault(notes, folder), folder, history, (all) => connections(root, all), sync);
+  if (sync) {
+    const run = () => void sync.run((work) => review.inOrder(work));
+    run();
+    setInterval(run, 60_000).unref();
+  }
   const files: Record<string, [string, string]> = {
     '/': ['web/index.html', 'text/html; charset=utf-8'],
     '/style.css': ['web/style.css', 'text/css; charset=utf-8'],

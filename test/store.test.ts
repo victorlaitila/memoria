@@ -3,36 +3,19 @@ import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { suite, test } from 'node:test';
 import type { Change } from '../src/changes.ts';
 import { merge } from '../src/diff.ts';
 import { DiskFiles, type Files } from '../src/files.ts';
 import { GitHistory, type History } from '../src/history.ts';
 import { Review } from '../src/review.ts';
-import { SqlStore } from '../src/sql-store.ts';
 import { Inbox } from '../src/suggestions.ts';
 import { Vault, WholeVault } from '../src/vault.ts';
+import { sqlStore } from './sql.ts';
 
 const DEMO = join(import.meta.dirname, '../demo-vault');
 const ROBOT = 'Projects/Plant Watering Robot.md';
 const CAREER = 'Career/Career Overview.md';
-
-function sqlStore() {
-  const db = new DatabaseSync(':memory:');
-  const sql = { exec: (query: string, ...values: (string | number | null)[]) => { const rows = db.prepare(query).all(...values); return { toArray: () => rows }; } };
-  return new SqlStore(sql, (work) => {
-    db.exec('BEGIN');
-    try {
-      const result = work();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  });
-}
 
 const stores: Record<string, () => Promise<{ files: Files; history: History; close?: () => Promise<void> }>> = {
   'files and git': async () => {

@@ -1,8 +1,9 @@
 import { basename } from 'node:path';
 import { ChangeError, type FileChange } from './changes.ts';
 import { merge } from './diff.ts';
-import type { Files } from './files.ts';
+import { isNotePath, type Files } from './files.ts';
 import type { Entry, History, HistoryItem } from './history.ts';
+import { hash, isSuggestion, type Remote, type RemoteChange } from './sync.ts';
 
 /** The part of Cloudflare's SQLite storage that is used here. */
 export type Sql = { exec(query: string, ...values: (string | number | null)[]): { toArray(): Record<string, unknown>[] } };
@@ -11,7 +12,7 @@ type Transaction = <T>(work: () => T) => T;
 const LISTED = "kind IN ('approved', 'edited')";
 
 /** Notes and their history in a SQLite database, for the version online. */
-export class SqlStore implements Files, History {
+export class SqlStore implements Files, History, Remote {
   private readonly sql: Sql;
   private readonly transaction: Transaction;
 
@@ -51,9 +52,38 @@ export class SqlStore implements Files, History {
     this.sql.exec('DELETE FROM files WHERE path = ?', path);
   }
 
-  private record(files: FileChange[], kind: string, title: string, from: string, undoes: string | null) {
+  async hashes() {
+    return Object.fromEntries(this.rows<{ path: string; content: string }>('SELECT path, content FROM files').map(({ path, content }) => [path, hash(content)]));
+  }
+
+  async contents(paths: string[]) {
+    return Object.fromEntries(paths.flatMap((path) => { const content = this.content(path); return content === undefined ? [] : [[path, content]]; }));
+  }
+
+  /** Changes that come from the Mac. They are kept in the history, but not listed for undoing. */
+  async apply(changes: RemoteChange[]) {
+    this.transaction(() => {
+      const id = this.log('synced', '', '', null);
+      for (const { path, before, content } of changes) {
+        if (!isNotePath(path)) throw new Error('Not a path for a note.');
+        const now = this.content(path);
+        if ((now === undefined ? null : hash(now)) !== before) throw new ChangeError('The note has changed.');
+        if (content === null) this.sql.exec('DELETE FROM files WHERE path = ?', path);
+        else this.sql.exec('INSERT OR REPLACE INTO files (path, content) VALUES (?, ?)', path, content);
+        // Rejected suggestions must not stay in the history.
+        if (!isSuggestion(path)) this.sql.exec('INSERT INTO changed_files (change, path, before, after) VALUES (?, ?, ?, ?)', id, path, now ?? '', content ?? '');
+      }
+    });
+  }
+
+  private log(kind: string, title: string, from: string, undoes: string | null) {
     const id = crypto.randomUUID();
     this.sql.exec('INSERT INTO changes (id, kind, title, source, date, undoes) VALUES (?, ?, ?, ?, ?, ?)', id, kind, title, from, new Date().toISOString(), undoes);
+    return id;
+  }
+
+  private record(files: FileChange[], kind: string, title: string, from: string, undoes: string | null) {
+    const id = this.log(kind, title, from, undoes);
     for (const { path, before, after } of files) {
       if (this.content(path) !== before) throw new ChangeError('The note has changed since you opened this. Check the change again.');
       this.sql.exec('UPDATE files SET content = ? WHERE path = ?', after, path);

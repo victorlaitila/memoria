@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { DurableObject, env } from 'cloudflare:workers';
 import { AuthorizationError, CimdFetchError, OAuthProvider, type ConsentDescription, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -7,36 +8,42 @@ import { Review } from '../../src/review.ts';
 import { createServer, toolNames } from '../../src/server.ts';
 import { SqlStore, type Sql } from '../../src/sql-store.ts';
 import { Inbox } from '../../src/suggestions.ts';
+import { answerSync } from '../../src/sync.ts';
 import { Vault, WholeVault } from '../../src/vault.ts';
 import notes from './notes.json';
 
 type Storage = { sql: Sql; kv: { get<T>(key: string): T | undefined; put(key: string, value: unknown): void }; transactionSync<T>(work: () => T): T };
 type DurableObjectState = { storage: Storage; blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T> };
-type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): Pick<Memoria, 'fetch' | 'dashboard'> }; ASSETS: { fetch(url: string): Promise<Response> } };
+type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): Pick<Memoria, 'fetch' | 'dashboard' | 'sync'> }; ASSETS: { fetch(url: string): Promise<Response> } };
 const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as Record<'PUBLIC_URL' | 'TEAM_DOMAIN' | 'POLICY_AUD' | 'OWNER_EMAIL', string>;
+/** The hash of the key that the Mac syncs with. Without it, there is no sync. */
+const { SYNC_KEY_HASH } = env as unknown as { SYNC_KEY_HASH?: string };
 for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL })) {
   if (!value) throw new Error(`The setting ${name} is missing.`); // without it, a check below could pass for anyone
 }
 
-/** What ChatGPT can read. The dashboard shows the user everything. */
-const SCOPE = ['Career', 'Projects', 'Filler'];
-const INBOX = 'Inbox';
+/**
+ * SCOPE is what ChatGPT can read, separated by commas. The dashboard shows the user everything.
+ * VAULT is the name of the real notes, which come from the Mac. Without it, there are only made-up notes.
+ */
+const { VAULT, INBOX = 'Inbox', SCOPE = 'Career,Projects,Filler' } = env as unknown as { VAULT?: string; INBOX?: string; SCOPE?: string };
 
 /** Keeps the notes and works with them. A Worker on the free plan gets 10 ms per request, which is too little for this. */
 export class Memoria extends DurableObject {
   private readonly mcp: ReturnType<typeof createMcpHandler>;
   private readonly review: Review;
+  private readonly store: SqlStore;
   private readonly storage: Storage;
 
   constructor(state: DurableObjectState, bindings: Env) {
     super(state, bindings);
     this.storage = state.storage;
     const store = new SqlStore(state.storage.sql, (work) => state.storage.transactionSync(work));
-    // shortcut: starts with made-up notes; the sync with the Mac replaces this
+    this.store = store;
     state.blockConcurrencyWhile(async () => {
-      if (!(await store.list()).length) for (const [path, content] of Object.entries(notes)) await store.create(path, content);
+      if (!VAULT && !(await store.list()).length) for (const [path, content] of Object.entries(notes)) await store.create(path, content);
     });
-    const vault = new Vault(store, SCOPE);
+    const vault = new Vault(store, SCOPE.split(','));
     const inbox = new Inbox(store, INBOX, 'ChatGPT');
     this.review = new Review(vault, new WholeVault(store, INBOX), INBOX, store, async (all) => {
       const seen = this.storage.kv.get<{ started: string; used?: string }>('ChatGPT');
@@ -58,6 +65,11 @@ export class Memoria extends DurableObject {
   dashboard(method: string, action: string, text: string) {
     return answer(this.review, method, action, text);
   }
+
+  /** Requests from the user's Mac, which can read and change everything. Only for a checked key. */
+  sync(action: string, text: string) {
+    return this.review.inOrder(() => answerSync(this.store, action, text));
+  }
 }
 
 const keys = createRemoteJWKSet(new URL(`${TEAM_DOMAIN}/cdn-cgi/access/certs`));
@@ -76,6 +88,12 @@ async function isOwner(request: Request) {
     console.warn('login refused:', error instanceof Error ? error.message : error);
     return false;
   }
+}
+
+function isMac(request: Request) {
+  const [, key] = /^Bearer ([\w-]{43})$/.exec(request.headers.get('authorization') ?? '') ?? [];
+  if (!key || !/^[0-9a-f]{64}$/.test(SYNC_KEY_HASH ?? '')) return false;
+  return timingSafeEqual(createHash('sha256').update(key).digest(), Buffer.from(SYNC_KEY_HASH!, 'hex'));
 }
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -101,7 +119,7 @@ async function dashboard(request: Request, env: Env, path: string) {
   if (!path.startsWith('api/')) return send(404, { error: 'Not found.' });
   // Other websites open in the same browser must not be able to change anything.
   if (request.method !== 'GET' && (request.headers.get('origin') !== PUBLIC_URL || request.headers.get('content-type') !== 'application/json')) return send(403, { error: 'Not allowed.' });
-  const { status, body } = await env.MEMORIA.getByName('main').dashboard(request.method, path.slice('api/'.length), await request.text());
+  const { status, body } = await env.MEMORIA.getByName(VAULT ?? 'main').dashboard(request.method, path.slice('api/'.length), await request.text());
   return send(status, body);
 }
 
@@ -124,11 +142,16 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
 
 export default new OAuthProvider<Env>({
   apiRoute: '/mcp',
-  apiHandler: { fetch: (request: Request, env: Env) => env.MEMORIA.getByName('main').fetch(request) },
+  apiHandler: { fetch: (request: Request, env: Env) => env.MEMORIA.getByName(VAULT ?? 'main').fetch(request) },
   defaultHandler: {
     async fetch(request: Request, env: Env) {
       const { pathname } = new URL(request.url);
       if (pathname === '/' || pathname === '/app') return Response.redirect(`${PUBLIC_URL}/app/`, 302);
+      if (pathname.startsWith('/sync/') && request.method === 'POST') {
+        if (!isMac(request)) return Response.json({}, { status: 401 });
+        const { status, body } = await env.MEMORIA.getByName(VAULT ?? 'main').sync(pathname.slice('/sync/'.length), await request.text());
+        return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+      }
       if (pathname !== '/authorize' && !pathname.startsWith('/app/')) return new Response('Not found', { status: 404 });
       if (!(await isOwner(request))) return new Response('Only the owner can open this page.', { status: 403 });
       if (pathname !== '/authorize') return dashboard(request, env, pathname.slice('/app/'.length));

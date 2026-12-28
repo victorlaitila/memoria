@@ -6,6 +6,7 @@ import { localDate } from './dates.ts';
 import { diff, type Row } from './diff.ts';
 import type { History } from './history.ts';
 import { search } from './search.ts';
+import type { Keep, Sync } from './sync.ts';
 import { waitingIn } from './suggestions.ts';
 import { frontmatterLength, normalise, sectionNames, type Note, type Vault } from './vault.ts';
 
@@ -43,10 +44,12 @@ export class Review {
   private readonly folder: string;
   private readonly history: History;
   private readonly connections: (notes: Note[]) => Promise<Connection[]>;
+  private readonly sync?: Sync;
   private queue: Promise<unknown> = Promise.resolve();
 
   /** `vault` holds the notes that approved suggestions may change, `reader` everything the user can read. */
-  constructor(vault: Vault, reader: Vault, folder: string, history: History, connections: (notes: Note[]) => Promise<Connection[]>) {
+  constructor(vault: Vault, reader: Vault, folder: string, history: History, connections: (notes: Note[]) => Promise<Connection[]>, sync?: Sync) {
+    this.sync = sync;
     this.vault = vault;
     this.reader = reader;
     this.folder = folder;
@@ -55,7 +58,7 @@ export class Review {
   }
 
   /** One decision at a time, so two clicks can't mix their changes. */
-  private inOrder<T>(work: () => Promise<T>): Promise<T> {
+  inOrder<T>(work: () => Promise<T>): Promise<T> {
     const result = this.queue.then(work, work);
     this.queue = result.catch(() => {});
     return result;
@@ -145,7 +148,26 @@ export class Review {
       sections: sectionNames(n),
       links: [...new Set([...links(n.body), ...[...n.related, ...n.sources].map((link) => link.split(/[|#]/)[0]!)].flatMap((link) => names.get(normalise(link.split('/').at(-1)!)) ?? []))],
     }));
-    return { waiting, notes, connections: await this.connections(all), history: await this.history.recent() };
+    return { waiting, notes, connections: await this.connections(all), history: await this.history.recent(), sync: this.syncState() };
+  }
+
+  private syncState() {
+    if (!this.sync) return undefined;
+    const { clashes, ...status } = this.sync.status();
+    // Marked as changes from the online version to the one on the Mac.
+    const shown = clashes.map(({ path, mac, online, version }) => ({
+      ...marked({ path, name: path.split('/').at(-1)!.replace(/\.md$/, ''), before: online ?? '', after: mac ?? '' }),
+      version,
+      deleted: mac === undefined ? 'mac' : online === undefined ? 'online' : undefined,
+    }));
+    return { ...status, clashes: shown };
+  }
+
+  /** The user's choice for notes that changed both on the Mac and online. */
+  async resolve(chosen: { path: string; version: string }[], keep: Keep) {
+    if (!this.sync) throw new ChangeError('This version has no sync.');
+    await this.sync.resolve(chosen, keep);
+    await this.sync.run((work) => this.inOrder(work));
   }
 
   /** One note as text, for reading in the dashboard. */

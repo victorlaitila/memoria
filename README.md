@@ -74,6 +74,16 @@ If a note changes between showing and approving, nothing is saved and you see th
 
 Treat suggestions as untrusted: a chat can misunderstand you, or be influenced by a web page it has read.
 
+## Online version
+
+`cloud/` runs the same code on Cloudflare's free plan, so it works while the Mac is off. The notes and their history are in a Durable Object's database.
+
+- AI tools connect to `/mcp` with OAuth. Only the owner can approve a connection.
+- The dashboard is at `/app/`. Cloudflare Access protects `/app` and `/authorize`, and the Worker checks the login and the owner's email again.
+- The Mac syncs once a minute while the dashboard runs with `--sync <address>`, using a key that only it has. Changes to different parts of a note are combined. If both sides changed the same text, or many notes disappear at once, the user chooses in the Inbox on the Mac.
+
+Settings are in `cloud/.dev.vars.example`. `cloud/check.ts` tests the whole version locally, and that an online one is closed to others.
+
 ## Vault format
 
 Any folder of Markdown files works. Optional frontmatter adds `type`, `status`, `updated`, `sources`, `aliases` and `tags`. Notes with `type: source` rank below the notes built from them.

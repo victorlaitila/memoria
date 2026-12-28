@@ -24,6 +24,9 @@ const ask = (uri: string) => `${server.authorization_endpoint}?${new URLSearchPa
   response_type: 'code', client_id: client.client_id, redirect_uri: uri, scope: 'mcp offline_access', state: 's1', resource: `${base}/mcp`,
   code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
 })}`;
+const sync = (action: string, key?: string, body: object = {}) =>
+  fetch(`${base}/sync/${action}`, { method: 'POST', body: JSON.stringify(body), headers: key === undefined ? {} : { Authorization: `Bearer ${key}` } });
+for (const action of ['hashes', 'contents', 'apply']) for (const key of [undefined, '', 'x', 'A'.repeat(43), 'A'.repeat(44)]) assert.equal((await sync(action, key)).status, 401);
 if (process.argv[2]) {
   for (const [url, headers] of [ask(redirect), `${base}/app/`, `${base}/app/app.js`, `${base}/app/api/state`].flatMap((url) => [{}, { 'Cf-Access-Jwt-Assertion': 'made-up' }].map((headers) => [url, headers] as const))) {
     const { status, headers: { location } } = await fetch(url, { redirect: 'manual', headers }).then((r) => ({ status: r.status, headers: { location: r.headers.get('location') ?? '' } }));
@@ -73,6 +76,7 @@ const exchange = (fields: Record<string, string>) => fetch(server.token_endpoint
 const first = await exchange({ grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier });
 const { access_token } = await exchange({ grant_type: 'refresh_token', refresh_token: first.refresh_token });
 console.log('sign-in and renewal work');
+assert.equal((await sync('hashes', access_token)).status, 401); // ChatGPT's access doesn't open the sync
 
 const call = async (method: string, params: object) => {
   const started = performance.now();

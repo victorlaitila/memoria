@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
-import { rename, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import { promisify } from 'node:util';
 import { ChangeError, type FileChange } from './changes.ts';
+import { DiskFiles } from './files.ts';
 
 const run = promisify(execFile);
 const APPROVED = 'Approved: ';
@@ -46,20 +46,16 @@ export class GitHistory implements History {
   }
 
   /** Saves edits made elsewhere, such as in Obsidian, so an approval contains only what was approved. */
-  private async saveOtherEdits() {
+  async saveOtherEdits(message = 'Edits made outside Memoria') {
     await this.git('add', '--all');
-    if (await this.git('status', '--porcelain')) await this.git('commit', '--quiet', '-m', 'Edits made outside Memoria');
+    if (await this.git('status', '--porcelain')) await this.git('commit', '--quiet', '-m', message);
   }
 
   async save(files: FileChange[], { kind, title, from }: Entry) {
     await this.saveOtherEdits();
     const paths = files.map((file) => file.path);
     try {
-      for (const { path, after } of files) {
-        const target = join(this.root, path);
-        await writeFile(`${target}.tmp`, after);
-        await rename(`${target}.tmp`, target); // never leaves a half-written note
-      }
+      for (const { path, after } of files) await new DiskFiles(this.root).write(path, after);
       await this.git('add', '--', ...paths);
       const message = kind === 'edited' ? ['-m', EDITED + title] : ['-m', APPROVED + title, '-m', `From: ${from}`];
       await this.git('commit', '--quiet', ...message, '--', ...paths);
