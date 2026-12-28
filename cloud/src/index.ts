@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { env } from 'cloudflare:workers';
+import { DurableObject, env } from 'cloudflare:workers';
 import { AuthorizationError, CimdFetchError, OAuthProvider, type ConsentDescription, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createServer } from '../../src/server.ts';
@@ -8,7 +8,7 @@ import type { Inbox } from '../../src/suggestions.ts';
 import { Vault } from '../../src/vault.ts';
 import notes from './notes.json';
 
-type Env = { OAUTH_PROVIDER: OAuthHelpers };
+type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): { fetch(request: Request): Promise<Response> } } };
 const { PUBLIC_URL } = env as unknown as { PUBLIC_URL: string };
 
 const ROOT = '/tmp/vault';
@@ -25,6 +25,13 @@ function openVault() {
 // The trial throws suggestions away: anyone can approve themselves, so nobody may store anything.
 const inbox = { add: async ({ title }: { title: string }) => title } as unknown as Inbox;
 const mcp = createMcpHandler(() => createServer(openVault(), inbox));
+
+/** Reads and searches the notes. A Worker on the free plan gets 10 ms per request, which is too little for this. */
+export class Memoria extends DurableObject {
+  override fetch(request: Request) {
+    return mcp.fetch(request);
+  }
+}
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -57,7 +64,7 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
 
 export default new OAuthProvider<Env>({
   apiRoute: '/mcp',
-  apiHandler: { fetch: (request: Request) => mcp.fetch(request) },
+  apiHandler: { fetch: (request: Request, env: Env) => env.MEMORIA.getByName('main').fetch(request) },
   defaultHandler: {
     async fetch(request: Request, env: Env) {
       if (new URL(request.url).pathname !== '/authorize') return new Response('Not found', { status: 404 });

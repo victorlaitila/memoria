@@ -7,5 +7,7 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "preview_urls": false,
   "observability": { "enabled": true },
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }]
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "durable_objects": { "bindings": [{ "name": "MEMORIA", "class_name": "Memoria" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Memoria"] }]
 }
