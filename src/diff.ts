@@ -1,6 +1,9 @@
 export type Row = { kind: 'same' | 'add' | 'remove' | 'gap'; text: string };
 
-/** Line-by-line comparison. */
+/** Two parts longer than this together (lines times lines) would take too much memory to compare. */
+const MAX_COMPARED = 250_000;
+
+/** Line-by-line comparison. Very large differences are shown as everything removed and added. */
 export function diff(before: string, after: string): Row[] {
   const a = before.split('\n');
   const b = after.split('\n');
@@ -10,6 +13,10 @@ export function diff(before: string, after: string): Row[] {
   while (bottom < a.length - top && bottom < b.length - top && a.at(-1 - bottom) === b.at(-1 - bottom)) bottom++;
   const x = a.slice(top, a.length - bottom);
   const y = b.slice(top, b.length - bottom);
+  if (x.length * y.length > MAX_COMPARED) {
+    const as = (kind: Row['kind']) => (text: string): Row => ({ kind, text });
+    return [...a.slice(0, top).map(as('same')), ...x.map(as('remove')), ...y.map(as('add')), ...a.slice(a.length - bottom).map(as('same'))];
+  }
   // longest[i][j]: how many lines x from i and y from j have in common
   const longest = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
   for (let i = x.length - 1; i >= 0; i--)

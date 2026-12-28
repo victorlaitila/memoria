@@ -49,6 +49,8 @@ export class DiskFiles implements Files {
     if (!isNotePath(path)) throw new Error(`Not a path for a note: ${path}`);
     const target = join(this.root, path);
     await mkdir(dirname(target), { recursive: true });
+    const folder = relative(await realpath(this.root), await realpath(dirname(target)));
+    if (folder.split(sep)[0] === '..') throw new Error(`Outside the vault: ${path}`);
     await writeFile(`${target}.tmp`, content);
     await rename(`${target}.tmp`, target);
   }

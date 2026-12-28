@@ -15,13 +15,17 @@ assert.match(refused.headers.get('www-authenticate') ?? '', /resource_metadata=/
 assert.equal((await fetch(`${base}/mcp`, { method: 'POST', body: '{}', headers: { Authorization: 'Bearer made-up' } })).status, 401);
 
 const server = await json(await fetch(`${base}/.well-known/oauth-authorization-server`));
-const client = await json(await fetch(server.registration_endpoint, {
+const online = Boolean(process.argv[2]);
+if (online) assert.equal(server.registration_endpoint, undefined);
+if (online) assert.equal((await fetch(`${base}/oauth/register`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } })).status, 404);
+const register = async (uri: string) => json(await fetch(server.registration_endpoint, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ client_name: 'Check <script>', redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] }),
+  body: JSON.stringify({ client_name: 'Check <script>', redirect_uris: [uri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] }),
 }));
+const client = online ? { client_id: 'https://chatgpt.com/oauth/client.json' } : await register(redirect);
 const verifier = randomBytes(32).toString('base64url');
-const ask = (uri: string) => `${server.authorization_endpoint}?${new URLSearchParams({
-  response_type: 'code', client_id: client.client_id, redirect_uri: uri, scope: 'mcp offline_access', state: 's1', resource: `${base}/mcp`,
+const ask = (uri: string, id = client.client_id) => `${server.authorization_endpoint}?${new URLSearchParams({
+  response_type: 'code', client_id: id, redirect_uri: uri, scope: 'mcp offline_access', state: 's1', resource: `${base}/mcp`,
   code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
 })}`;
 const sync = (action: string, key?: string, body: object = {}) =>
@@ -64,6 +68,8 @@ for (const [name, value] of Object.entries(refusedProofs)) {
 console.log('only the owner gets in');
 assert.equal((await fetch(ask('https://evil.example/'), { redirect: 'manual', headers: login })).status, 400);
 
+const stranger = 'https://stranger.example/callback';
+assert.equal((await fetch(ask(stranger, (await register(stranger)).client_id), { headers: login })).status, 403);
 const shown = await fetch(ask(redirect), { headers: login });
 const html = await shown.text();
 assert.ok(shown.ok && !html.includes('<script>'), html);

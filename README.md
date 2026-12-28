@@ -1,8 +1,8 @@
 # Memoria
 
-A local MCP server that gives AI tools access to a personal knowledge vault made of Markdown files. The AI finds and reads only the parts it needs, instead of loading everything.
+An MCP server that gives AI tools access to a personal knowledge vault made of Markdown files. The AI finds and reads only the parts it needs, instead of loading everything.
 
-- **The files are the source of truth.** There is no database and no index to keep in sync. Edits show up immediately.
+- **The files are the source of truth.** On your computer there is no database and no index, so edits show up immediately.
 - **You choose what each tool can see.** Access is limited to the folders and notes you list, and nothing is available by default.
 - **Answers show how reliable they are.** Results include each note's status and sources, and flag sections with open questions.
 - **AI tools can't change your notes.** Access is read-only by default. If you switch it on, chats can suggest exact changes, and only you can approve them.
@@ -80,9 +80,11 @@ Treat suggestions as untrusted: a chat can misunderstand you, or be influenced b
 
 - AI tools connect to `/mcp` with OAuth. Only the owner can approve a connection.
 - The dashboard is at `/app/`. Cloudflare Access protects `/app` and `/authorize`, and the Worker checks the login and the owner's email again.
-- The Mac syncs once a minute while the dashboard runs with `--sync <address>`, using a key that only it has. Changes to different parts of a note are combined. If both sides changed the same text, or many notes disappear at once, the user chooses in the Inbox on the Mac.
+- The Mac syncs once a minute while the dashboard runs with `--sync <address>`, using a key that only it has. Changes to different parts of a note are combined. If both sides changed the same text, many notes disappear at once, or instructions such as `CLAUDE.md` change online, the user chooses in the Inbox on the Mac.
 
 Settings are in `cloud/.dev.vars.example`. `cloud/check.ts` tests the whole version locally, and that an online one is closed to others.
+
+For how the parts work together and why, see [the architecture](docs/architecture.md).
 
 ## Vault format
 

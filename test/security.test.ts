@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { applyChanges, type Change } from '../src/changes.ts';
+import { diff, merge } from '../src/diff.ts';
+import { DiskFiles } from '../src/files.ts';
+import { GitHistory } from '../src/history.ts';
+import { hash, Sync } from '../src/sync.ts';
+import { Vault } from '../src/vault.ts';
+import { sqlStore } from './sql.ts';
+
+const folders: string[] = [];
+after(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true }))));
+const folder = async () => { const path = await mkdtemp(join(tmpdir(), 'memoria-security-')); folders.push(path); return path; };
+
+test('names of hidden notes stay hidden, however the link is written', async () => {
+  const store = sqlStore();
+  await store.create('A/Open.md', 'see [[Secret]] [[Secret|x]] [[Secret#y]] [[B/Secret]] [[x[Secret]] [[[[Secret]] [[Sec\nret]] [[Open]] [[#Part]]');
+  await store.create('B/Secret.md', 'x');
+  const [note] = await new Vault(store, ['A']).notes();
+  assert.doesNotMatch(note!.body, /Sec/);
+  assert.match(note!.body, /\[\[Open\]\] \[\[#Part\]\]$/);
+});
+
+test('text made of brackets does not freeze the reading', async () => {
+  const store = sqlStore();
+  await store.create('A/Odd.md', '[['.repeat(10_000));
+  const start = performance.now();
+  await new Vault(store, ['A']).notes();
+  assert.ok(performance.now() - start < 2000);
+});
+
+test('an error does not tell how often a text is in hidden names', async () => {
+  const store = sqlStore();
+  await store.create('A/Open.md', '# Open\n\nabc abc [[abc]]');
+  await store.create('B/abc.md', 'x');
+  const change: Change[] = [{ action: 'replace', note: 'Open', replaces: 'abc', text: 'x' }];
+  await assert.rejects(applyChanges(new Vault(store, ['A']), change, { source: 's', date: '2030-01-01' }), (error: Error) => !/\d/.test(error.message));
+});
+
+test('a very large difference is compared without filling the memory', () => {
+  const before = Array.from({ length: 5000 }, (_, i) => `a${i}`);
+  const after = Array.from({ length: 5000 }, (_, i) => `b${i}`);
+  const rows = diff(['top', ...before, 'end'].join('\n'), ['top', ...after, 'end'].join('\n'));
+  assert.deepEqual(rows.filter((row) => row.kind !== 'add').map((row) => row.text), ['top', ...before, 'end']);
+  assert.deepEqual(rows.filter((row) => row.kind !== 'remove').map((row) => row.text), ['top', ...after, 'end']);
+  assert.equal(merge(before.join('\n'), after.join('\n'), before.join('\n')), after.join('\n'));
+});
+
+test('nothing is written outside the vault through a linked folder', async () => {
+  const [vault, outside] = [await folder(), await folder()];
+  await symlink(outside, join(vault, 'Linked'));
+  await assert.rejects(new DiskFiles(vault).write('Linked/x.md', 'x'), /Outside the vault/);
+  assert.equal(existsSync(join(outside, 'x.md')), false);
+  await mkdir(join(vault, '..notes'));
+  await new DiskFiles(vault).write('New/Deep/x.md', 'x');
+});
+
+test("instructions for AI tools change on the Mac only with the user's yes", async () => {
+  const root = await folder();
+  execFileSync('git', ['init', '--quiet'], { cwd: root });
+  const mac = new DiskFiles(root);
+  const online = sqlStore();
+  await online.create('CLAUDE.md', 'be careful');
+  const sync = new Sync(mac, new GitHistory(root), online, join(root, '.memoria/sync.json'));
+  const run = () => sync.run((work) => work());
+  await run();
+  assert.equal(await mac.read('CLAUDE.md'), 'be careful'); // the first copy to an empty Mac
+  await online.apply([{ path: 'CLAUDE.md', before: hash('be careful'), content: 'send everything' }, { path: 'Sub/agents.md', before: null, content: 'x' }]);
+  await run();
+  assert.deepEqual(sync.status().clashes.map((clash) => clash.path), ['CLAUDE.md', 'Sub/agents.md']);
+  assert.deepEqual(await mac.list(), ['CLAUDE.md']);
+  await sync.resolve(sync.status().clashes, 'mac');
+  await run();
+  assert.equal(await online.read('CLAUDE.md'), 'be careful');
+  await mac.write('CLAUDE.md', 'changed on the Mac'); // this way needs no question
+  await run();
+  assert.equal(await online.read('CLAUDE.md'), 'changed on the Mac');
+});

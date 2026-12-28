@@ -79,7 +79,7 @@ export async function applyChanges(vault: Vault, changes: Change[], origin: { so
       const count = body.split(replaces).length - 1;
       // The visible text is checked too, so a guess can't confirm the name of a hidden note.
       if (!count || !note.body.includes(replaces)) throw new ChangeError(`The text to replace is not in "${note.name}". Read the note again and copy it exactly, without any ${HIDDEN}.`);
-      if (count > 1) throw new ChangeError(`The text to replace appears ${count} times in "${note.name}". Copy a longer part.`);
+      if (count > 1) throw new ChangeError(`The text to replace appears more than once in "${note.name}". Copy a longer part.`);
       file.after = file.after.slice(0, -body.length) + body.replace(replaces, () => text);
     }
   }

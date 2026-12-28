@@ -16,6 +16,8 @@ type Storage = { sql: Sql; kv: { get<T>(key: string): T | undefined; put(key: st
 type DurableObjectState = { storage: Storage; blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T> };
 type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): Pick<Memoria, 'fetch' | 'dashboard' | 'sync'> }; ASSETS: { fetch(url: string): Promise<Response> } };
 const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as Record<'PUBLIC_URL' | 'TEAM_DOMAIN' | 'POLICY_AUD' | 'OWNER_EMAIL', string>;
+/** The websites of the AI tools that can connect. Nobody else gets as far as the question to the owner. */
+const { APP_HOSTS = 'chatgpt.com' } = env as unknown as { APP_HOSTS?: string };
 /** The hash of the key that the Mac syncs with. Without it, there is no sync. */
 const { SYNC_KEY_HASH } = env as unknown as { SYNC_KEY_HASH?: string };
 for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL })) {
@@ -44,6 +46,7 @@ export class Memoria extends DurableObject {
       if (!VAULT && !(await store.list()).length) for (const [path, content] of Object.entries(notes)) await store.create(path, content);
     });
     const vault = new Vault(store, SCOPE.split(','));
+    if (vault.isAllowed(`${INBOX}/x`)) throw new Error('INBOX must not be in SCOPE.'); // or unreviewed suggestions would pass for notes
     const inbox = new Inbox(store, INBOX, 'ChatGPT');
     this.review = new Review(vault, new WholeVault(store, INBOX), INBOX, store, async (all) => {
       const seen = this.storage.kv.get<{ started: string; used?: string }>('ChatGPT');
@@ -135,6 +138,7 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
   }
   const asked = await oauth.parseAuthRequest(request);
   const details = await oauth.describeConsent(asked);
+  if (!APP_HOSTS.split(',').includes(details.redirectHost)) return new Response('Only known AI tools can connect.', { status: 403 });
   const { handle, headers } = await oauth.beginConsent(asked);
   headers.set('Content-Type', 'text/html; charset=utf-8');
   return new Response(page(details, handle), { headers });
@@ -169,8 +173,11 @@ export default new OAuthProvider<Env>({
   },
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/oauth/token',
-  clientRegistrationEndpoint: '/oauth/register',
+  // Registering would let anyone fill the storage, and ChatGPT doesn't need it. The local check does.
+  ...(PUBLIC_URL.startsWith('http://localhost:') && { clientRegistrationEndpoint: '/oauth/register' }),
   clientIdMetadataDocumentEnabled: true,
+  clientIdMetadataDocumentFallback: { eligible: (id) => APP_HOSTS.split(',').includes(new URL(id).host) }, // copies for anyone would do the same
+  refreshTokenIdleTTL: 30 * 24 * 60 * 60, // a connection ends when it hasn't been used for 30 days
   scopesSupported: ['mcp', 'offline_access'],
   requiredScopes: ['mcp'],
   resourceMetadata: { resource: `${PUBLIC_URL}/mcp`, authorization_servers: [PUBLIC_URL] },

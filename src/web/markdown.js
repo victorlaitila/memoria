@@ -7,23 +7,26 @@ export const el = (tag, props = {}, ...children) => {
 
 const TOKENS = /(`[^`]+`|\*\*.+?\*\*|(?<![\w*])\*[^*\s][^*]*\*(?!\w)|!?\[\[[^\]]+\]\]|\[[^\]]+\]\([^)\s]+\)|https?:\/\/[^\s<>)\]]+[^\s<>)\].,;:!?'"])/g;
 
-/** `open(name)` returns the address of a note, or undefined if there is no such note. */
-export function inline(text, open = () => undefined) {
+/**
+ * `open(name)` returns the address of a note, or undefined if there is no such note.
+ * `full` also shows where links lead, for text that the user has to judge.
+ */
+export function inline(text, open = () => undefined, full = false) {
   return text.split(TOKENS).filter(Boolean).map((part) => {
     if (/^`.+`$/.test(part)) return el('code', {}, part.slice(1, -1));
-    if (/^\*\*.+\*\*$/.test(part)) return el('strong', {}, inline(part.slice(2, -2), open));
-    if (/^\*[^*].*\*$/.test(part)) return el('em', {}, inline(part.slice(1, -1), open));
+    if (/^\*\*.+\*\*$/.test(part)) return el('strong', {}, inline(part.slice(2, -2), open, full));
+    if (/^\*[^*].*\*$/.test(part)) return el('em', {}, inline(part.slice(1, -1), open, full));
     const wiki = /^!?\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]$/.exec(part);
     if (wiki) {
       const [, name, heading, label] = wiki;
-      const shown = label || name || heading?.slice(1);
+      const shown = full && label ? `${label} (${name}${heading ?? ''})` : label || name || heading?.slice(1);
       const href = open(name.trim());
       return href ? el('a', { className: 'link', href }, shown) : shown;
     }
     const [, label, address] = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part) ?? [];
     const url = address ?? part;
-    if (/^https?:\/\//.test(url)) return el('a', { className: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, label ?? url);
-    return label ?? part;
+    if (/^https?:\/\//.test(url)) return el('a', { className: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, label && full ? `${label} (${url})` : (label ?? url));
+    return full ? part : (label ?? part);
   });
 }
 
@@ -90,7 +93,7 @@ export function changeRow({ kind, text }) {
   const [, title] = /^#{1,6}\s+(.*)$/.exec(text) ?? [];
   const [, indent, item] = /^(\s*)[-*+]\s+(.*)$/.exec(text) ?? [];
   const [, quoted] = /^>\s?(?:\[!\w+\][-+]?\s*)?(.*)$/.exec(text) ?? [];
-  const content = inline(title ?? item ?? quoted ?? text);
+  const content = inline(title ?? item ?? quoted ?? text, undefined, true);
   const mark = kind === 'add' ? 'ins' : kind === 'remove' ? 'del' : undefined;
   const node = el('div', { className: `row${title ? ' title' : item ? ' item' : quoted !== undefined ? ' quote' : ''}` }, mark && content.length ? el(mark, {}, content) : content);
   if (indent) node.style.setProperty('--depth', Math.ceil(indent.length / 2));

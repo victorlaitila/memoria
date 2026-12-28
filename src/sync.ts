@@ -11,6 +11,9 @@ import { frontmatterLength } from './vault.ts';
 export const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 export const isSuggestion = (path: string) => path.split('/').at(-1)!.startsWith('Suggestion - ');
 
+/** AI tools on the Mac follow these files, so a change from the online version always needs the user's yes. */
+const isInstructions = (path: string) => /^(CLAUDE|AGENTS|GEMINI)(\.local)?\.md$/i.test(path.split('/').at(-1)!);
+
 /** `before` is the hash of the version being replaced, and null means that there is no such note. */
 export type RemoteChange = { path: string; before: string | null; content: string | null };
 
@@ -22,7 +25,7 @@ export interface Remote {
   apply(changes: RemoteChange[]): Promise<void>;
 }
 
-/** A note that both sides changed. A missing side means that it was deleted there. */
+/** A note where the user has to choose. A missing side means that it was deleted there. */
 export type Clash = { path: string; mac?: string; online?: string; version: string };
 export type Keep = 'mac' | 'online';
 
@@ -148,6 +151,7 @@ export class Sync {
       const step = { path, mac: here, online, version, decided };
       if (decided) steps.push({ ...step, wanted: decision.keep === 'mac' ? here : online });
       else if (online === was) steps.push({ ...step, wanted: here });
+      else if (isInstructions(path) && !first) clashes.push({ path, mac: here, online, version });
       else if (here === was) steps.push({ ...step, wanted: online });
       else {
         const merged = was === undefined || here === undefined || online === undefined ? undefined : mergeNotes(was, here, online);

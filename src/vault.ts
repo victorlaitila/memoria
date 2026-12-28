@@ -38,7 +38,10 @@ export const HIDDEN = '[hidden note]';
 
 /** Note names can be revealing too, so links to anything outside the allow list lose their name. */
 const hideLinks = (raw: string, visible: Set<string>) =>
-  raw.replace(/\[\[([^\]|#]+)[^\]]*\]\]/g, (link, target: string) => (visible.has(normalise(basename(target.trim()))) ? link : HIDDEN));
+  raw.replace(/\[\[([^\]]+)\]\]/g, (link, inside: string) => {
+    const target = inside.split(/[|#]/)[0]!.trim();
+    return !target || visible.has(normalise(basename(target))) ? link : HIDDEN; // without a target, it is a heading in the same note
+  });
 
 export function splitSections(body: string, noteName: string): Section[] {
   const sections: Section[] = [{ path: [], level: 0, text: '', start: 0, end: 0 }];

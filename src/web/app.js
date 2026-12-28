@@ -299,7 +299,7 @@ function suggestion(item) {
   return el('section', { className: 'card' },
     el('div', { className: 'top' }, el('h2', {}, item.title), count > 1 && el('div', { className: 'pager quiet' }, move(-1, 'back', 'Previous suggestion'), `${index + 1} of ${count}`, move(1, 'next', 'Next suggestion'))),
     el('p', { className: 'quiet' }, [`From ${item.from}`, moment(item.created)].filter(Boolean).join(', ')),
-    el('p', { className: 'said' }, inline(item.text, noteAddress)),
+    el('p', { className: 'said' }, inline(item.text, noteAddress, true)),
     problem && el('p', { className: 'notice problem' }, problem),
     draft?.editing ? editor(item, draft) : [preview?.notes.map(sheet), preview?.warnings.map((text) => el('p', { className: 'notice' }, text)), el('div', { className: 'actions' }, buttons)]);
 }
@@ -321,7 +321,7 @@ function clashCards() {
       el('h2', {}, clash.name),
       el('p', { className: 'quiet' }, clash.deleted
         ? `Deleted ${clash.deleted === 'mac' ? 'on the Mac' : 'online'}. Keep the ${clash.deleted === 'mac' ? 'online version' : "Mac's version"} to bring it back.`
-        : 'Changed both on the Mac and online. Green is only on the Mac, crossed out is only online.'),
+        : 'Different on the Mac and online. Green is only on the Mac, crossed out is only online.'),
       !clash.deleted && sheet(clash), buttons([clash]))),
   ];
 }
