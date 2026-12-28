@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memoria</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: light-dark(#dfe6ec, #121a2a);
+    --sheet: light-dark(#ffffff, #1c273b);
+    --ink: light-dark(#17233b, #e6ebf5);
+    --quiet: light-dark(#55627a, #9dabc4);
+    --marker: light-dark(#ffe663, #6b5b00);
+    --act: light-dark(#2637c4, #aab6ff);
+    --on-act: light-dark(#ffffff, #121a2a);
+    --line: light-dark(#c3cedb, #35435e);
+    --stop: light-dark(#a3203a, #ff9dae);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 1rem/1.55 'Avenir Next', Avenir, 'Segoe UI', system-ui, sans-serif; }
+  .page { max-width: 68rem; margin: 0 auto; padding: 2rem 1.25rem 5rem; display: grid; gap: 2rem 3.5rem; grid-template-columns: minmax(0, 1fr) 17rem; align-items: start; }
+  header { grid-column: 1 / -1; }
+  h1 { font-size: 1.75rem; font-weight: 600; line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.3; margin: 0; }
+  p { margin: 0; }
+  .quiet { color: var(--quiet); font-size: 0.9rem; }
+  .suggestion { margin-bottom: 3.5rem; }
+  .said { margin: 0.75rem 0 1rem; max-width: 65ch; white-space: pre-line; overflow-wrap: anywhere; }
+
+  .sheet { background: var(--sheet); padding: 1.5rem 1.75rem 1.75rem; border-radius: 3px; margin-top: 0.75rem; overflow-wrap: anywhere; }
+  .sheet > h3 { margin: 0 0 1rem; font-size: 0.95rem; font-weight: 600; color: var(--quiet); }
+  .row { max-width: 68ch; min-height: 0.7rem; }
+  .row.title { font-weight: 600; font-size: 1.1rem; margin-top: 0.35rem; }
+  .row.item { padding-left: calc(1.1rem + var(--depth, 0) * 1.1rem); text-indent: -1.1rem; }
+  .row.item::before { content: '•'; display: inline-block; width: 1.1rem; text-indent: 0; color: var(--quiet); }
+  .row.quote { border-left: 3px solid var(--line); padding-left: 0.8rem; }
+  .row.gap { color: var(--quiet); }
+  .row ins { text-decoration: none; background: var(--marker); padding: 0.12em 0.15em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .row del { color: var(--quiet); }
+  .link { color: var(--act); }
+  details { margin-top: 1rem; }
+  summary { cursor: pointer; color: var(--quiet); font-size: 0.9rem; }
+
+  .notice { margin-top: 0.75rem; max-width: 65ch; font-size: 0.95rem; }
+  .problem { color: var(--stop); font-weight: 500; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; align-items: center; }
+  button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: 0.4rem 1.1rem; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+  button.main { background: var(--act); border-color: var(--act); color: var(--on-act); }
+  button.stop { color: var(--stop); }
+  button.small { min-height: 2.25rem; padding: 0.15rem 0.75rem; font-size: 0.9rem; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  :focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
+
+  fieldset { border: 0; padding: 0; margin: 1rem 0 0; display: grid; gap: 0.75rem; }
+  label { display: grid; gap: 0.25rem; font-size: 0.9rem; font-weight: 600; }
+  select, textarea { font: inherit; font-weight: 400; font-size: 1rem; color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; padding: 0.55rem 0.65rem; width: 100%; }
+  textarea { min-height: 8rem; resize: vertical; }
+
+  aside ul { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+  aside li { padding: 0.85rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  aside button { margin-top: 0.5rem; }
+  #status { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); background: var(--ink); color: var(--ground); padding: 0.7rem 1.1rem; border-radius: 6px; }
+  #status:empty { display: none; }
+  @media (max-width: 52rem) {
+    .page { grid-template-columns: minmax(0, 1fr); padding-top: 1.25rem; }
+    .sheet { padding: 1.1rem 1.1rem 1.25rem; }
+    .actions .main { flex: 1 1 100%; }
+  }
+</style>
+<div class="page">
+  <header><h1 id="heading">Memoria</h1></header>
+  <main id="inbox"></main>
+  <aside><h2>Recent changes</h2><ul id="history"></ul></aside>
+</div>
+<div id="status" role="status"></div>
+<script type="module">
+  // Everything from notes and chats is added as text, never as HTML.
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((child) => child !== undefined && child !== false));
+    return node;
+  };
+  const $ = (id) => document.getElementById(id);
+  const drafts = new Map(); // id -> { changes, preview, editing, rejecting, problem }
+  let state;
+  let shown = '';
+  let busy = false;
+  let timer;
+
+  async function call(path, body) {
+    let response;
+    try {
+      response = await fetch(path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    } catch {
+      throw new Error("Memoria isn't running on this computer. Start it and try again.");
+    }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+
+  function say(message) {
+    $('status').textContent = message;
+    clearTimeout(timer);
+    timer = setTimeout(() => ($('status').textContent = ''), 6000);
+  }
+
+  async function act(work) {
+    if (busy) return;
+    busy = true;
+    try {
+      await work();
+    } catch (error) {
+      say(error.message);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function refresh() {
+    const next = await call('/api/state');
+    const text = JSON.stringify(next);
+    if (text === shown) return;
+    shown = text;
+    state = next;
+    for (const id of drafts.keys()) if (!state.waiting.some((item) => item.id === id)) drafts.delete(id);
+    render();
+  }
+
+  const date = (value) => (Number.isNaN(Date.parse(value)) ? '' : new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
+
+  function inline(text) {
+    return text.split(/(\*\*.+?\*\*|\[\[[^\]]+\]\]|`[^`]+`)/g).filter(Boolean).map((part) => {
+      if (part.length > 4 && part.startsWith('**')) return el('strong', {}, ...inline(part.slice(2, -2)));
+      if (part.startsWith('[[')) return el('span', { className: 'link' }, part.slice(2, -2).split('|').at(-1));
+      if (part.length > 2 && part.startsWith('`')) return el('code', {}, part.slice(1, -1));
+      return part;
+    });
+  }
+
+  function row({ kind, text }) {
+    if (kind === 'gap') return el('div', { className: 'row gap', ariaLabel: 'Unchanged text left out' }, '…');
+    const [, title] = /^#{1,6}\s+(.*)$/.exec(text) ?? [];
+    const [, indent, item] = /^(\s*)[-*+]\s+(.*)$/.exec(text) ?? [];
+    const [, quoted] = /^>\s?(?:\[!\w+\][-+]?\s*)?(.*)$/.exec(text) ?? [];
+    const content = inline(title ?? item ?? quoted ?? text);
+    const mark = kind === 'add' ? 'ins' : kind === 'remove' ? 'del' : undefined;
+    const node = el('div', { className: `row${title ? ' title' : item ? ' item' : quoted !== undefined ? ' quote' : ''}` }, ...(mark && content.length ? [el(mark, {}, ...content)] : content));
+    if (indent) node.style.setProperty('--depth', Math.ceil(indent.length / 2));
+    return node;
+  }
+
+  const sheet = (note) =>
+    el('section', { className: 'sheet' }, el('h3', {}, note.name), ...note.rows.map(row),
+      note.metadata.length > 0 && el('details', {}, el('summary', {}, 'Source and date'), ...note.metadata.map(row)));
+
+  function editor(item, draft) {
+    const field = (label, control) => el('label', {}, label, control);
+    const choose = (options, value, onchange) => {
+      const select = el('select', {}, ...['', ...options].map((option) => el('option', { value: option, selected: option === value }, option || 'Choose')));
+      select.onchange = () => onchange(select.value);
+      return select;
+    };
+    const forms = draft.changes.map((change, index) => {
+      const text = el('textarea', { value: change.text });
+      text.oninput = () => (change.text = text.value);
+      const known = state.notes.find((note) => note.name === change.note);
+      return el('fieldset', {},
+        change.action === 'add' && field('Note', choose(state.notes.map((note) => note.name), known?.name, (value) => { change.note = value; change.section = ''; render(); })),
+        change.action === 'add' && field('Section', choose(known?.sections ?? [], change.section, (value) => (change.section = value))),
+        field(change.action === 'add' ? 'Text to add' : `New text in ${change.note}`, text),
+        draft.changes.length > 1 && el('div', {}, el('button', { className: 'small', onclick: () => { draft.changes.splice(index, 1); render(); } }, 'Leave out this change')));
+    });
+    return [
+      ...forms,
+      el('div', { className: 'actions' },
+        el('button', { className: 'main', onclick: () => act(async () => {
+          draft.preview = await call('/api/preview', { id: item.id, changes: draft.changes });
+          draft.editing = false;
+          draft.problem = undefined;
+          render();
+        }) }, 'Show the result'),
+        el('button', { onclick: () => { drafts.delete(item.id); render(); } }, 'Discard my edits')),
+    ];
+  }
+
+  function startEditing(item) {
+    const current = drafts.get(item.id);
+    const changes = structuredClone(current?.changes ?? item.changes);
+    if (!changes.length) changes.push({ action: 'add', note: state.notes.find((note) => note.name === item.note)?.name ?? '', section: '', text: item.text });
+    // The section may be given in short form, but the list shows full names.
+    for (const change of changes) {
+      const sections = state.notes.find((note) => note.name === change.note)?.sections ?? [];
+      if (change.section && !sections.includes(change.section)) change.section = sections.find((name) => name.split(' > ').at(-1).toLowerCase() === change.section.toLowerCase()) ?? '';
+    }
+    drafts.set(item.id, { changes, preview: current?.preview, editing: true });
+    render();
+  }
+
+  function suggestion(item) {
+    const draft = drafts.get(item.id);
+    const preview = draft?.preview ?? item.preview;
+    const problem = draft?.preview ? undefined : item.problem;
+    const reject = () => act(async () => {
+      await call('/api/reject', { id: item.id });
+      await refresh();
+      say('Rejected');
+    });
+    const approve = () => act(async () => {
+      try {
+        await call('/api/approve', { id: item.id, changes: draft?.changes ?? item.changes, version: preview.version });
+        say('Approved and saved');
+      } finally {
+        if (draft) draft.preview = undefined; // an outdated preview must not stay on screen
+        await refresh();
+      }
+    });
+    const buttons = draft?.rejecting
+      ? [el('span', {}, 'Delete this suggestion?'), el('button', { className: 'stop', onclick: reject }, 'Reject'), el('button', { onclick: () => { drafts.delete(item.id); render(); } }, 'Keep')]
+      : [
+          preview && el('button', { className: 'main', onclick: approve }, 'Approve'),
+          el('button', { onclick: () => startEditing(item) }, item.changes.length || draft ? 'Edit' : 'Write the change'),
+          el('button', { className: 'stop', onclick: () => { drafts.set(item.id, { rejecting: true, changes: draft?.changes ?? structuredClone(item.changes), preview: draft?.preview }); render(); } }, 'Reject'),
+        ];
+    return el('article', { className: 'suggestion' },
+      el('h2', {}, item.title),
+      el('p', { className: 'quiet' }, `From ${item.from}${date(item.created) && `, ${date(item.created)}`}`),
+      el('p', { className: 'said' }, ...inline(item.text)),
+      problem && el('p', { className: 'notice problem' }, problem),
+      ...(draft?.editing
+        ? editor(item, draft)
+        : [
+            ...(preview?.notes.map(sheet) ?? []),
+            ...(preview?.warnings.map((text) => el('p', { className: 'notice' }, text)) ?? []),
+            el('div', { className: 'actions' }, ...buttons),
+          ]));
+  }
+
+  function render() {
+    const count = state.waiting.length;
+    $('heading').textContent = count ? `${count} ${count === 1 ? 'suggestion is' : 'suggestions are'} waiting for you` : 'Your inbox is empty';
+    document.title = count ? `(${count}) Memoria` : 'Memoria';
+    $('inbox').replaceChildren(...(count ? state.waiting.map(suggestion) : [el('p', { className: 'said' }, 'In a chat connected to Memoria, say "save this to Memoria". It shows up here for you to approve.')]));
+    $('history').replaceChildren(
+      ...(state.history.length
+        ? state.history.map((item) => el('li', {},
+            el('div', {}, item.title),
+            el('div', { className: 'quiet' }, `${item.notes.join(', ')}, ${date(item.date)}`),
+            item.undone
+              ? el('div', { className: 'quiet' }, 'Undone')
+              : el('button', { className: 'small', onclick: () => act(async () => { await call('/api/undo', { id: item.id }); await refresh(); say('Undone'); }) }, 'Undo')))
+        : [el('li', { className: 'quiet' }, 'Changes you approve are listed here, and you can undo them.')]));
+  }
+
+  await act(refresh);
+  // Waits while a suggestion is being edited or rejected, so nothing moves under the user's hands.
+  const check = () => { if (!busy && !document.hidden && ![...drafts.values()].some((draft) => draft.editing || draft.rejecting)) act(refresh); };
+  setInterval(check, 10_000);
+  document.addEventListener('visibilitychange', check);
+</script>
+</html>

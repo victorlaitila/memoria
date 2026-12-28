@@ -1,0 +1,98 @@
+# Memoria
+
+A local MCP server that gives AI tools access to a personal knowledge vault made of Markdown files. The AI finds and reads only the parts it needs, instead of loading everything.
+
+- **The files are the source of truth.** There is no database and no index to keep in sync. Edits show up immediately.
+- **You choose what each tool can see.** Access is limited to the folders and notes you list, and nothing is available by default.
+- **Answers show how reliable they are.** Results include each note's status and sources, and flag sections with open questions.
+- **AI tools can't change your notes.** Access is read-only by default. If you switch it on, chats can suggest exact changes, and only you can approve them.
+
+## Tools
+
+| Tool | Returns |
+|---|---|
+| `overview` | A short map of the available notes |
+| `search` | The best matching sections, as short excerpts with status and sources |
+| `read` | One note, or one section of it |
+| `suggest` | Saves a suggested addition or correction to the inbox. Off by default |
+
+## Use it
+
+Requires Node.js 24 or later, which runs the TypeScript directly, so there is no build step.
+
+```bash
+npm install
+```
+
+For Claude Code, using the made-up demo vault:
+
+```bash
+claude mcp add memoria --scope user -- node "$PWD/src/index.ts" --vault "$PWD/demo-vault" --allow Career --allow Projects
+```
+
+For apps that use an `mcp.json` file, such as LM Studio:
+
+```json
+{
+  "mcpServers": {
+    "memoria": {
+      "command": "node",
+      "args": ["/path/to/memoria/src/index.ts", "--vault", "/path/to/vault", "--allow", "Career"]
+    }
+  }
+}
+```
+
+`--allow` takes a folder or a single note, relative to the vault, and can be repeated. The server refuses to start if an entry matches nothing. Connect the same vault twice with different lists to give two tools different access.
+
+### Let chats suggest updates
+
+Add `--suggest <folder> --client <name>` to switch on the `suggest` tool:
+
+```bash
+node src/index.ts --vault /path/to/vault --allow Career --suggest Inbox --client ChatGPT
+```
+
+Each suggestion becomes a new file, marked as unverified, with the text quoted. The server never overwrites or deletes anything, and stops at 50 waiting suggestions. The folder can't be one that is also allowed for reading, so unreviewed suggestions never show up in answers.
+
+A suggestion can include exact changes: text to add to a section, or text to replace. They are checked first, so a chat gets an error if the section doesn't exist or the text doesn't match.
+
+### Review suggestions
+
+The dashboard shows each change marked in the note itself. You can approve, edit or reject it, and undo it later.
+
+```bash
+cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore
+npm run dashboard -- --vault /path/to/vault --allow Career --inbox Inbox
+```
+
+Then open http://localhost:4747. The vault needs its own git repository, because every approval is saved as a version. Edits you made elsewhere are saved separately first. Without the `.gitignore` line, rejected suggestions would stay in the history.
+
+If a note changes between showing and approving, nothing is saved and you see the new result first. The dashboard only accepts connections from the same computer. It can't create notes or remove text without replacing it.
+
+Treat suggestions as untrusted: a chat can misunderstand you, or be influenced by a web page it has read.
+
+## Vault format
+
+Any folder of Markdown files works. Optional frontmatter adds `type`, `status`, `updated`, `sources`, `aliases` and `tags`. Notes with `type: source` rank below the notes built from them.
+
+## Limits
+
+- Whatever the AI reads is sent to that AI's provider, unless the model runs locally.
+- The allow list covers this server only. A tool with its own access to your files can still open the vault directly.
+- Wikilinks to notes that aren't allowed are shown as `[hidden note]`. Names written as plain text are not hidden.
+- Search matches keywords, not meaning, and works best in the language of the notes.
+
+## Development
+
+```bash
+npm test
+npm run typecheck
+npm run eval
+```
+
+`npm run eval` checks whether search finds the right note for a list of questions. To use your own vault, keep the questions in `eval/questions.local.json`, which git ignores:
+
+```bash
+npm run eval -- --vault /path/to/vault --allow Career eval/questions.local.json
+```
