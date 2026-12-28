@@ -1,0 +1,11 @@
+// A trial with made-up notes only: can ChatGPT sign in to a hosted Memoria, and does a search fit the free plan?
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "memoria-trial",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }]
+}
