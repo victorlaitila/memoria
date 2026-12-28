@@ -166,14 +166,23 @@ test('several notes change together', async () => {
   assert.doesNotMatch(await note(), /wheel/);
 });
 
-test('the dashboard gets the links between notes, and can read only the allowed ones', async () => {
-  const { notes } = (await state()) as unknown as { notes: { name: string; folder: string; links: string[] }[] };
-  assert.ok(!notes.some((n) => n.name === 'Health' || n.links.includes('Health')));
-  assert.deepEqual(notes.find((n) => n.name === 'Career Overview')!.links, ['Moonbase Oy - Backend Developer']);
-  assert.equal(notes.find((n) => n.name === 'Plant Watering Robot')!.folder, 'Projects');
-  assert.match(((await post('/api/note', { path: ROBOT })).body as unknown as { text: string }).text, /One pump/);
-  for (const path of ['Private/Health.md', '../Private/Health.md', 'Inbox/x.md']) assert.equal((await post('/api/note', { path })).status, 409);
-  assert.match(await (await fetch(`${base}/brain.js`)).text(), /createBrain/);
+test('the dashboard can read the whole vault, but suggestions still change only the allowed notes', async () => {
+  type Listed = { name: string; path: string; editable: boolean; links: string[] };
+  const { notes } = (await state()) as unknown as { notes: Listed[] };
+  const find = (name: string) => notes.find((n) => n.name === name)!;
+  assert.deepEqual([find('Health').editable, find('Plant Watering Robot').editable], [false, true]);
+  assert.deepEqual(find('Career Overview').links.toSorted(), ['Health', 'Interview - Career - 2030-01', 'Moonbase Oy - Backend Developer']);
+  const read = async (path: string) => post('/api/note', { path });
+  assert.match(((await read('Private/Health.md')).body as unknown as { text: string }).text, /strawberries/);
+  for (const path of ['../outside.md', 'Inbox/x.md', '.git/config', `Inbox/${(await state()).waiting[0]?.id}`]) assert.equal((await read(path)).status, 409);
+  assert.equal(((await post('/api/search', { query: 'strawberries' })).body as unknown as { path: string }[])[0]!.path, 'Private/Health.md');
+
+  await suggest('Allergy');
+  const { id } = await waiting('Allergy');
+  const refused = await post('/api/preview', { id, changes: [{ action: 'add', note: 'Health', section: 'Notice period', text: 'x' }] });
+  assert.equal(refused.status, 409);
+  await post('/api/reject', { id });
+  for (const file of ['', 'app.js', 'markdown.js', 'network.js', 'style.css', 'icon.svg']) assert.equal((await fetch(`${base}/${file}`)).status, 200);
 });
 
 test('other websites and made-up file names are refused', async () => {

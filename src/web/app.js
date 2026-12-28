@@ -1,0 +1,339 @@
+import { changeRow, el, inline, markdown } from './markdown.js';
+import { createNetwork } from './network.js';
+
+const $ = (id) => document.getElementById(id);
+const DRAWINGS = {
+  home: 'M4 11.5 12 5l8 6.5M6 10v9h12v-9M10 19v-5h4v5',
+  inbox: 'M4 13.5 6.5 6h11l2.5 7.5V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 13.5h4.5l1.2 2.2h4.6l1.2-2.2H20',
+  notes: 'M7 4h7l4 4v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM14 4v4h4M9 12.5h6M9 16h4',
+  folder: 'M4 7.5a1 1 0 0 1 1-1h4.2l1.8 2H19a1 1 0 0 1 1 1V17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
+  search: 'M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM15.5 15.5 20 20',
+  back: 'M15 5l-7 7 7 7',
+  next: 'M9 5l7 7-7 7',
+};
+const icon = (name) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', DRAWINGS[name]);
+  svg.append(path);
+  return svg;
+};
+
+const drafts = new Map(); // id -> { changes, preview, editing, rejecting }
+let state;
+let shown = '';
+let current; // id of the suggestion on screen
+let opened; // the note on screen: { path, text, sources }
+let query = '';
+let results = [];
+let busy = false;
+let timer;
+
+// ---- Talking to the server
+async function call(path, body) {
+  let response;
+  try {
+    response = await fetch(path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error("Memoria isn't running. Open the Memoria app and try again.");
+  }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function say(message) {
+  $('status').textContent = message;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($('status').textContent = ''), 5000);
+}
+
+async function act(work) {
+  if (busy) return;
+  busy = true;
+  try {
+    await work();
+  } catch (error) {
+    say(error.message);
+  } finally {
+    busy = false;
+  }
+}
+
+async function refresh() {
+  const next = await call('/api/state');
+  const text = JSON.stringify(next);
+  if (text === shown) return;
+  shown = text;
+  const place = state?.waiting.findIndex((item) => item.id === current) ?? 0;
+  state = next;
+  for (const id of drafts.keys()) if (!state.waiting.some((item) => item.id === id)) drafts.delete(id);
+  if (!state.waiting.some((item) => item.id === current)) current = state.waiting[Math.min(Math.max(place, 0), state.waiting.length - 1)]?.id;
+  await show();
+}
+
+// ---- Addresses, so that the back button works
+const address = (...parts) => `#/${parts.map(encodeURIComponent).join('/')}`;
+const route = () => location.hash.slice(2).split('/').map(decodeURIComponent);
+const noteAddress = (name) => {
+  const wanted = name.split('/').at(-1).toLowerCase();
+  const note = state.notes.find((entry) => entry.name.toLowerCase() === wanted);
+  return note && address('note', note.path);
+};
+
+// ---- Small pieces
+const day = (value) => (value && !Number.isNaN(Date.parse(value)) ? new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const moment = (value) => (Number.isNaN(Date.parse(value)) ? '' : new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+/** "01-Career" is sorted by its number but shown as "Career". */
+const title = (folder) => folder.replace(/^\d+[-_ ]+/, '') || 'General';
+const folderOf = (path) => path.split('/').slice(0, -1);
+const heading = (text) => el('h1', { tabIndex: -1 }, text);
+const block = (name, ...lines) => el('section', { className: 'block' }, name && el('h2', {}, name), el('div', { className: 'group' }, lines));
+const line = (href, name, detail, drawing) => el('a', { className: 'line', href }, drawing && icon(drawing), el('div', {}, name, detail), icon('next'));
+const noteLine = (note, detail) => line(address('note', note.path), note.name, detail && el('div', { className: 'quiet' }, detail));
+
+/** Top-level folders. The ones that chats can add to come first, supporting folders after them. */
+function folders() {
+  const found = new Map();
+  for (const note of state.notes) {
+    const name = folderOf(note.path)[0] ?? '';
+    const folder = found.get(name) ?? { name, notes: [], editable: false };
+    folder.notes.push(note);
+    folder.editable ||= note.editable;
+    found.set(name, folder);
+  }
+  return [...found.values()].sort((a, b) => b.editable - a.editable || (a.name === '') - (b.name === '') || a.name.localeCompare(b.name));
+}
+const folderLines = () => folders().map((folder) => line(address('folder', folder.name), title(folder.name), el('div', { className: 'quiet' }, plural(folder.notes.length, 'note')), 'folder'));
+
+// ---- Home
+const canvas = el('canvas', { ariaLabel: 'Your notes and the links between them, as a network' });
+canvas.setAttribute('role', 'img');
+const label = el('div', { className: 'name', hidden: true });
+const network = createNetwork(canvas, label, (name) => (location.hash = noteAddress(name)));
+const target = (item) => {
+  const draft = item && drafts.get(item.id);
+  return (draft?.preview ?? item?.preview)?.notes[0]?.name ?? item?.changes[0]?.note ?? item?.note;
+};
+
+function home() {
+  const count = state.waiting.length;
+  const links = new Set(state.notes.flatMap((note) => note.links.filter((to) => to !== note.name).map((to) => [note.name, to].sort().join('\n')))).size;
+  network.setNotes(state.notes, new Set(state.waiting.map(target)));
+  const recent = state.notes.filter((note) => note.updated).sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name));
+  return el('div', { className: 'view' },
+    el('section', { className: 'hero' }, canvas, label,
+      el('div', { className: 'words' },
+        heading(count ? `${plural(count, 'suggestion')} to review` : 'Everything is up to date'),
+        el('p', { className: 'quiet' }, `${plural(state.notes.length, 'note')} and ${plural(links, 'link')} in your knowledge bank`),
+        count > 0 && el('a', { className: 'pill main', href: address('inbox') }, 'Review'))),
+    recent.length > 0 && block('Recently updated', recent.slice(0, 6).map((note) => noteLine(note, day(note.updated)))),
+    el('div', { className: 'phone' }, block('Folders', folderLines())));
+}
+
+// ---- Notes
+function resultLines() {
+  const seen = new Set();
+  const lines = results.filter(({ path }) => !seen.has(path) && seen.add(path)).flatMap(({ path, section, excerpt }) => {
+    const note = state.notes.find((entry) => entry.path === path);
+    if (!note) return [];
+    const plain = excerpt.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/[*`>#|]|^\s*[-+]\s/gm, ' ').replace(/\s+/g, ' ');
+    return line(address('note', path), note.name, el('div', { className: 'quiet' }, section && section.replaceAll(' > ', ', '), el('div', { className: 'excerpt' }, plain)));
+  });
+  return lines.length ? block('Results', lines) : block('', el('div', { className: 'line quiet' }, 'Nothing found. Try other words, or browse the folders.'));
+}
+
+function notes() {
+  const list = el('div', {});
+  const fill = () => list.replaceChildren(query.trim() ? resultLines() : block('Folders', folderLines()));
+  const input = el('input', { type: 'search', placeholder: 'Search your notes', ariaLabel: 'Search your notes', value: query });
+  input.oninput = async () => {
+    const asked = (query = input.value);
+    try {
+      const found = asked.trim() ? await call('/api/search', { query: asked }) : [];
+      if (asked !== query) return; // an older, slower answer
+      results = found;
+      fill();
+    } catch (error) {
+      say(error.message);
+    }
+  };
+  fill();
+  return el('div', { className: 'view' }, heading('Notes'), el('div', { className: 'search' }, icon('search'), input), list);
+}
+
+function folder(name) {
+  const inside = state.notes.filter((note) => (folderOf(note.path)[0] ?? '') === name);
+  const groups = Map.groupBy(inside, (note) => folderOf(note.path).slice(1).map(title).join(', '));
+  return el('div', { className: 'view' },
+    el('header', {}, el('nav', { className: 'crumbs quiet', ariaLabel: 'Location' }, el('a', { href: address('notes') }, 'Notes')), heading(title(name))),
+    inside.length
+      ? [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([group, list]) => block(group, list.map((note) => noteLine(note, day(note.updated)))))
+      : block('', el('div', { className: 'line quiet' }, 'This folder has no notes.')));
+}
+
+function note() {
+  const entry = state.notes.find(({ path }) => path === opened?.path);
+  if (!entry) return el('div', { className: 'view reading' }, heading('This note is gone'), el('p', {}, 'It may have been moved or renamed. ', el('a', { className: 'link', href: address('notes') }, 'Browse your notes')));
+  const [top, ...rest] = folderOf(entry.path);
+  const text = opened.text.replace(/^#\s+.*\n?/, ''); // the name is already the heading
+  const linked = state.notes.filter((other) => other !== entry && (entry.links.includes(other.name) || other.links.includes(entry.name)));
+  const status = entry.status && entry.status[0].toUpperCase() + entry.status.slice(1);
+  const updated = day(entry.updated);
+  return el('div', { className: 'view reading' },
+    el('header', {},
+      el('nav', { className: 'crumbs quiet', ariaLabel: 'Location' }, el('a', { href: address('notes') }, 'Notes'), icon('next'), el('a', { href: address('folder', top ?? '') }, title(top ?? '')), rest.map((part) => [icon('next'), title(part)])),
+      heading(entry.name),
+      (status || updated) && el('p', { className: 'quiet' }, [status, updated && `${status ? 'updated' : 'Updated'} ${updated}`].filter(Boolean).join(', '))),
+    el('article', { className: 'prose' }, markdown(text, noteAddress)),
+    linked.length > 0 && block('Linked notes', linked.map((other) => noteLine(other, title(folderOf(other.path)[0] ?? '')))));
+}
+
+// ---- Inbox
+const sheet = (changed) => el('div', { className: 'change' }, el('div', { className: 'quiet' }, changed.name), changed.rows.map(changeRow),
+  changed.metadata.length > 0 && el('details', {}, el('summary', {}, 'Source and date'), changed.metadata.map(changeRow)));
+
+function editor(item, draft) {
+  const field = (name, control) => el('label', {}, name, control);
+  const choose = (options, value, onchange) => {
+    const select = el('select', {}, ['', ...options].map((option) => el('option', { value: option, selected: option === value }, option || 'Choose')));
+    select.onchange = () => onchange(select.value);
+    return select;
+  };
+  const forms = draft.changes.map((change, index) => {
+    const text = el('textarea', { value: change.text });
+    text.oninput = () => (change.text = text.value);
+    const options = state.notes.filter((entry) => entry.editable && entry.sections.length);
+    const known = options.find((entry) => entry.name === change.note);
+    const add = change.action === 'add';
+    return el('fieldset', {},
+      add && field('Note', choose(options.map((entry) => entry.name), known?.name, (value) => { change.note = value; change.section = ''; render(); })),
+      add && field('Section', choose(known?.sections ?? [], change.section, (value) => (change.section = value))),
+      field(add ? 'Text to add' : `New text in ${change.note}`, text),
+      draft.changes.length > 1 && el('div', {}, el('button', { className: 'pill', onclick: () => { draft.changes.splice(index, 1); render(); } }, 'Leave out this change')));
+  });
+  return [
+    forms,
+    el('div', { className: 'actions' },
+      el('button', { className: 'pill main', onclick: () => act(async () => {
+        draft.preview = await call('/api/preview', { id: item.id, changes: draft.changes });
+        draft.editing = false;
+        render();
+      }) }, 'Show the result'),
+      el('button', { className: 'pill', onclick: () => { drafts.delete(item.id); render(); } }, 'Discard my edits')),
+  ];
+}
+
+function startEditing(item) {
+  const before = drafts.get(item.id);
+  const changes = structuredClone(before?.changes ?? item.changes);
+  if (!changes.length) changes.push({ action: 'add', note: state.notes.find((entry) => entry.name === item.note)?.name ?? '', section: '', text: item.text });
+  // The section may be given in short form, but the list shows full names.
+  for (const change of changes) {
+    const sections = state.notes.find((entry) => entry.name === change.note)?.sections ?? [];
+    if (change.section && !sections.includes(change.section)) change.section = sections.find((name) => name.split(' > ').at(-1).toLowerCase() === change.section.toLowerCase()) ?? '';
+  }
+  drafts.set(item.id, { changes, preview: before?.preview, editing: true });
+  render();
+}
+
+function suggestion(item) {
+  const count = state.waiting.length;
+  const index = state.waiting.indexOf(item);
+  const draft = drafts.get(item.id);
+  const preview = draft?.preview ?? item.preview;
+  const problem = draft?.preview ? undefined : item.problem;
+  const move = (by, drawing, name) => el('button', { className: 'round', ariaLabel: name, title: name, onclick: () => { current = state.waiting[(index + by + count) % count].id; render(); } }, icon(drawing));
+  const reject = () => act(async () => {
+    await call('/api/reject', { id: item.id });
+    await refresh();
+    say('Rejected');
+  });
+  const approve = () => act(async () => {
+    try {
+      await call('/api/approve', { id: item.id, changes: draft?.changes ?? item.changes, version: preview.version });
+      say('Approved and saved');
+    } finally {
+      if (draft) draft.preview = undefined; // an outdated preview must not stay on screen
+      await refresh();
+    }
+  });
+  const buttons = draft?.rejecting
+    ? [el('span', { className: 'quiet' }, 'Delete this suggestion?'), el('button', { className: 'pill', onclick: reject }, 'Reject'), el('button', { className: 'pill', onclick: () => { drafts.delete(item.id); render(); } }, 'Keep')]
+    : [
+        preview && el('button', { className: 'pill main', onclick: approve }, 'Approve'),
+        el('button', { className: 'pill', onclick: () => startEditing(item) }, item.changes.length || draft ? 'Edit' : 'Write the change'),
+        el('button', { className: 'pill', onclick: () => { drafts.set(item.id, { rejecting: true, changes: draft?.changes ?? structuredClone(item.changes), preview: draft?.preview }); render(); } }, 'Reject'),
+      ];
+  return el('section', { className: 'card' },
+    el('div', { className: 'top' }, el('h2', {}, item.title), count > 1 && el('div', { className: 'pager quiet' }, move(-1, 'back', 'Previous suggestion'), `${index + 1} of ${count}`, move(1, 'next', 'Next suggestion'))),
+    el('p', { className: 'quiet' }, [`From ${item.from}`, moment(item.created)].filter(Boolean).join(', ')),
+    el('p', { className: 'said' }, inline(item.text, noteAddress)),
+    problem && el('p', { className: 'notice problem' }, problem),
+    draft?.editing ? editor(item, draft) : [preview?.notes.map(sheet), preview?.warnings.map((text) => el('p', { className: 'notice' }, text)), el('div', { className: 'actions' }, buttons)]);
+}
+
+function inbox() {
+  const item = state.waiting.find((entry) => entry.id === current);
+  const undo = (change) => act(async () => { await call('/api/undo', { id: change.id }); await refresh(); say('Undone'); });
+  return el('div', { className: 'view reading' }, heading('Inbox'),
+    item ? suggestion(item) : block('', el('div', { className: 'line' }, el('div', {}, 'Nothing to review', el('div', { className: 'quiet' }, 'Say "save this to Memoria" in a connected chat, and it shows up here.')))),
+    state.history.length > 0 && block('Approved changes', state.history.map((change) => el('div', { className: 'line' },
+      el('div', {}, change.title, el('div', { className: 'quiet' }, `${change.notes.join(', ')}, ${moment(change.date)}`)),
+      change.undone ? el('span', { className: 'quiet' }, 'Undone') : el('button', { className: 'undo', ariaLabel: `Undo ${change.title}`, onclick: () => undo(change) }, 'Undo')))));
+}
+
+// ---- The page
+function navigation(place, name) {
+  const count = state.waiting.length;
+  const inNotes = ['notes', 'folder', 'note'].includes(place);
+  const folderName = place === 'folder' ? name : place === 'note' ? folderOf(name)[0] ?? '' : undefined;
+  const tab = (href, drawing, text, active, extra) => { const link = el('a', { className: 'tab', href }, icon(drawing), text, extra); if (active) link.setAttribute('aria-current', 'page'); return link; };
+  // On a phone the folder list is hidden, so Notes stays marked there; on a computer the folder is marked too.
+  $('nav').replaceChildren(
+    el('a', { className: 'brand', href: '#/' }, el('img', { src: '/icon.svg', alt: '' }), 'Memoria'),
+    tab('#/', 'home', 'Home', !place),
+    tab(address('inbox'), 'inbox', 'Inbox', place === 'inbox', count > 0 && el('span', { className: 'badge', ariaLabel: `${count} waiting` }, count)),
+    tab(address('notes'), 'notes', 'Notes', inNotes),
+    el('div', { className: 'folders' }, folders().map((folder) => tab(address('folder', folder.name), 'folder', title(folder.name), folder.name === folderName, el('span', { className: 'count' }, folder.notes.length)))));
+}
+
+function render() {
+  const [place = '', name = ''] = route();
+  const count = state.waiting.length;
+  document.title = `${count ? `(${count}) ` : ''}Memoria`;
+  navigation(place, name);
+  const views = { inbox, notes, note, folder: () => folder(name) };
+  $('main').replaceChildren((views[place] ?? home)());
+  network.run(!(place in views));
+}
+
+/** Fetches the note first when one is on screen, so an old version is never shown. */
+async function show() {
+  const [place, path] = route();
+  if (place === 'note') opened = await call('/api/note', { path }).catch(() => undefined);
+  render();
+}
+
+addEventListener('hashchange', async () => {
+  if (!state) return;
+  try {
+    await show();
+  } catch (error) {
+    say(error.message);
+  }
+  scrollTo(0, 0);
+  document.querySelector('h1')?.focus({ preventScroll: true });
+});
+
+await act(refresh);
+// Waits while something is being written or decided, so nothing moves under the user's hands.
+const check = () => {
+  const writing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
+  if (!busy && !document.hidden && !writing && ![...drafts.values()].some((draft) => draft.editing || draft.rejecting)) act(refresh);
+};
+setInterval(check, 10_000);
+document.addEventListener('visibilitychange', check);

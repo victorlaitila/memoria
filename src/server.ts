@@ -53,7 +53,7 @@ function describeOverview(notes: Note[]) {
 }
 
 export function createServer(vault: Vault, inbox?: Inbox) {
-  const server = new McpServer({ name: 'memoria', version: '0.4.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
+  const server = new McpServer({ name: 'memoria', version: '0.5.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
 
   server.registerTool(
     'overview',

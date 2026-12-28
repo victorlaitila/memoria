@@ -7,7 +7,7 @@ import { ChangeError, changesSchema } from './changes.ts';
 import { History } from './history.ts';
 import { Review } from './review.ts';
 import { Inbox } from './suggestions.ts';
-import { Vault } from './vault.ts';
+import { Vault, WholeVault } from './vault.ts';
 
 const id = z.string().max(300);
 const actions = {
@@ -16,6 +16,7 @@ const actions = {
   '/api/reject': z.object({ id }),
   '/api/undo': z.object({ id }),
   '/api/note': z.object({ path: z.string().max(1000) }),
+  '/api/search': z.object({ query: z.string().max(300) }),
 };
 
 async function readJson(request: IncomingMessage) {
@@ -47,17 +48,21 @@ try {
   await new Inbox(folder, '').check(root);
   const history = new History(root);
   await history.check();
-  const review = new Review(vault, folder, history);
+  const review = new Review(vault, new WholeVault(root, values.inbox), folder, history);
   const files: Record<string, [string, string]> = {
-    '/': ['dashboard.html', 'text/html; charset=utf-8'],
-    '/brain.js': ['brain.js', 'text/javascript; charset=utf-8'],
+    '/': ['web/index.html', 'text/html; charset=utf-8'],
+    '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
+    '/app.js': ['web/app.js', 'text/javascript; charset=utf-8'],
+    '/markdown.js': ['web/markdown.js', 'text/javascript; charset=utf-8'],
+    '/network.js': ['web/network.js', 'text/javascript; charset=utf-8'],
+    '/icon.svg': ['../mac/icon.svg', 'image/svg+xml'],
   };
 
   const server = createServer(async (request, response) => {
     const send = (status: number, body: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     response.setHeader('cache-control', 'no-store');
     response.setHeader('x-content-type-options', 'nosniff');
-    response.setHeader('content-security-policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    response.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     try {
       // Other websites open in the same browser must not be able to read notes or approve anything.
       const { host, origin } = request.headers;
@@ -79,6 +84,7 @@ try {
         return send(200, await review.preview(input.id, input.changes));
       }
       if (path === '/api/note') return send(200, await review.note(actions[path].parse(body).path));
+      if (path === '/api/search') return send(200, await review.search(actions[path].parse(body).query));
       if (path === '/api/approve') {
         const input = actions[path].parse(body);
         await review.approve(input.id, input.changes, input.version);

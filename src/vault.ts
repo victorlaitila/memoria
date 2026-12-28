@@ -20,6 +20,7 @@ export type Note = {
   status?: string;
   updated?: string;
   sources: string[];
+  related: string[];
   keywords: string[];
   body: string;
   sections: Section[];
@@ -88,6 +89,7 @@ export function parseNote(path: string, raw: string): Note {
     status: text(meta.status),
     updated: text(meta.updated),
     sources: strings(meta.sources).map(unlink),
+    related: strings(meta.related).map(unlink),
     keywords: [...strings(meta.aliases), ...strings(meta.tags)],
     body,
     sections: splitSections(body, name),
@@ -138,6 +140,20 @@ export class Vault {
     const allowed = (await this.paths()).filter((path) => this.isAllowed(path));
     const visible = new Set(allowed.map((path) => normalise(basename(path))));
     return Promise.all(allowed.map(async (path) => parseNote(path, hideLinks(await readFile(join(this.root, path), 'utf8'), visible))));
+  }
+}
+
+/** Every note except those in one folder. Only for the user's own dashboard, never for a connected tool. */
+export class WholeVault extends Vault {
+  private readonly except: string;
+
+  constructor(root: string, except: string) {
+    super(root, []);
+    this.except = normalise(except);
+  }
+
+  override isAllowed(path: string) {
+    return !normalise(path).startsWith(this.except + '/');
   }
 }
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { applyChanges, ChangeError, changesSchema, type Change, type FileChange } from './changes.ts';
 import type { History } from './history.ts';
+import { search } from './search.ts';
 import { frontmatterLength, normalise, sectionNames, type Vault } from './vault.ts';
 
 export type Row = { kind: 'same' | 'add' | 'remove' | 'gap'; text: string };
@@ -51,12 +52,15 @@ const changedOnly = (rows: Row[]) => rows.filter((row) => row.kind === 'add' || 
 
 export class Review {
   private readonly vault: Vault;
+  private readonly reader: Vault;
   private readonly folder: string;
   private readonly history: History;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(vault: Vault, folder: string, history: History) {
+  /** `vault` holds the notes that approved suggestions may change, `reader` everything the user can read. */
+  constructor(vault: Vault, reader: Vault, folder: string, history: History) {
     this.vault = vault;
+    this.reader = reader;
     this.folder = folder;
     this.history = history;
   }
@@ -147,23 +151,29 @@ export class Review {
       }),
     );
     waiting.sort((a, b) => a.created.localeCompare(b.created));
-    const all = await this.vault.notes();
+    const all = await this.reader.notes();
     const names = new Map(all.map((n) => [normalise(n.name), n.name]));
     const notes = all.map((n) => ({
       name: n.name,
       path: n.path,
-      folder: n.path.split('/').slice(0, -1)[0] ?? '',
+      status: n.status,
+      updated: n.updated,
+      editable: this.vault.isAllowed(n.path),
       sections: sectionNames(n),
-      links: [...new Set(links(n.body).flatMap((link) => names.get(normalise(link.split('/').at(-1)!)) ?? []))],
+      links: [...new Set([...links(n.body), ...[...n.related, ...n.sources].map((link) => link.split(/[|#]/)[0]!)].flatMap((link) => names.get(normalise(link.split('/').at(-1)!)) ?? []))],
     }));
     return { waiting, notes, history: await this.history.recent() };
   }
 
-  /** One note as text, for reading in the dashboard. Only notes the vault allows. */
+  /** One note as text, for reading in the dashboard. */
   async note(path: string) {
-    const note = (await this.vault.notes()).find((n) => n.path === path);
-    if (!note) throw new ChangeError('This note is no longer available.');
-    return { name: note.name, text: note.body };
+    const note = (await this.reader.notes()).find((n) => n.path === path);
+    if (!note) throw new ChangeError('This note is no longer in the knowledge bank.');
+    return { path, text: note.body, sources: note.sources };
+  }
+
+  async search(query: string) {
+    return search(await this.reader.notes(), query, 16).map(({ note, section, excerpt }) => ({ path: note.path, section: section.path.join(' > '), excerpt }));
   }
 
   async preview(id: string, changes: Change[]) {
