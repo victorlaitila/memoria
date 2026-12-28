@@ -1,7 +1,7 @@
-// A trial with made-up notes only: can ChatGPT sign in to a hosted Memoria, and does a search fit the free plan?
+// The hosted Memoria. It has made-up notes only, until the real storage is built.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "memoria-trial",
+  "name": "memoria",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],

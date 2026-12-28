@@ -26,7 +26,7 @@ function openVault() {
   return new Vault(ROOT, ['Career', 'Projects', 'Filler']);
 }
 
-// The trial throws suggestions away.
+// Suggestions are thrown away until the real storage is built.
 const inbox = { add: async ({ title }: { title: string }) => title } as unknown as Inbox;
 const mcp = createMcpHandler(() => createServer(openVault(), inbox));
 
@@ -58,12 +58,12 @@ async function isOwner(request: Request) {
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 const page = (details: ConsentDescription, handle: string) => `<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Memoria trial</title>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Memoria</title>
 <body style="font:17px/1.5 system-ui;max-width:26rem;margin:15vh auto;padding:0 1.5rem;background:#080b0a;color:#eef3f0">
 <h1>Connect ${escape(details.clientName)}?</h1>
 <p>${details.clientDomain ? `Published by <b>${escape(details.clientDomain)}</b>.` : 'This app registered itself, so its name is not verified.'}
 Access goes to <b>${escape(details.redirectHost)}</b>.${details.redirectIsLoopback ? ' That is an app on your own computer.' : ''}</p>
-<p>This is a trial with made-up notes only.</p>
+<p>It can read your notes and suggest changes, but not edit them.</p>
 <form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
 <button name="decision" value="approve">Allow</button> <button name="decision" value="deny">Deny</button></form></body></html>`;
 
