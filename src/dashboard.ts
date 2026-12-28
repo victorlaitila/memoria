@@ -87,6 +87,7 @@ try {
     console.error(`[memoria] ${error.message}`);
     process.exitCode = 1;
   });
+  process.on('SIGTERM', () => server.close()); // lets a change that is being saved finish
   // Only this computer can connect.
   server.listen(Number(values.port), '127.0.0.1', () => console.error(`[memoria] dashboard ready at http://localhost:${(server.address() as { port: number }).port}`));
 } catch (error) {

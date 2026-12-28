@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a3df0"/><stop offset="1" stop-color="#141a4d"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="30">
+    <!-- Left half: a brain. Right half: the same shape as a network. -->
+    <g stroke="#ffffff">
+      <path d="M488 285 C470 222 385 215 358 270 C295 262 250 315 268 372 C212 400 200 474 243 516 C205 566 226 640 284 656 C284 722 346 764 402 742 C428 792 482 782 488 735 Z"/>
+      <path d="M358 270 C352 312 378 338 412 336"/>
+      <path d="M243 516 C290 536 335 512 340 466"/>
+      <path d="M284 656 C290 612 330 590 372 604"/>
+      <path d="M488 470 C452 472 428 446 430 414"/>
+      <path d="M488 640 C456 640 432 662 434 694"/>
+    </g>
+    <g stroke="#8fe3ff">
+      <path d="M546 285 V735"/>
+      <path d="M546 330 H610 L662 278"/>
+      <path d="M546 430 H672 L744 372"/>
+      <path d="M546 610 H664 L736 662"/>
+      <path d="M546 700 H596 L642 744"/>
+    </g>
+    <path stroke="#ffe663" d="M546 520 H776"/>
+  </g>
+  <g fill="#8fe3ff">
+    <circle cx="668" cy="272" r="36"/><circle cx="752" cy="366" r="36"/><circle cx="744" cy="668" r="36"/><circle cx="648" cy="750" r="36"/>
+  </g>
+  <circle cx="782" cy="520" r="46" fill="#ffe663"/>
+</svg>

@@ -68,6 +68,8 @@ npm run dashboard -- --vault /path/to/vault --allow Career --inbox Inbox
 
 Then open http://localhost:4747. The vault needs its own git repository, because every approval is saved as a version. Edits you made elsewhere are saved separately first. Without the `.gitignore` line, rejected suggestions would stay in the history.
 
+On a Mac, `mac/build.sh` with the same options builds `~/Applications/Memoria.app`. Opening the app starts the dashboard, quitting it stops the dashboard, and it opens in the background when you log in.
+
 If a note changes between showing and approving, nothing is saved and you see the new result first. The dashboard only accepts connections from the same computer. It can't create notes or remove text without replacing it.
 
 Treat suggestions as untrusted: a chat can misunderstand you, or be influenced by a web page it has read.
