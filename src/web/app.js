@@ -27,6 +27,7 @@ let state;
 let shown = '';
 let current; // id of the suggestion on screen
 let opened; // the note on screen: { path, text, sources }
+let change; // the approved change on screen
 let query = '';
 let results = [];
 let busy = false;
@@ -91,6 +92,8 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 /** "01-Career" is sorted by its number but shown as "Career". */
 const title = (folder) => folder.replace(/^\d+[-_ ]+/, '') || 'General';
 const folderOf = (path) => path.split('/').slice(0, -1);
+/** "Projects > Plant Watering Robot" */
+const fullName = (path) => `${title(folderOf(path)[0] ?? '')} > ${path.split('/').at(-1).replace(/\.md$/, '')}`;
 const heading = (text) => el('h1', { tabIndex: -1 }, text);
 const block = (name, ...lines) => el('section', { className: 'block' }, name && el('h2', {}, name), el('div', { className: 'group' }, lines));
 const line = (href, name, detail, drawing) => el('a', { className: 'line', href }, drawing && icon(drawing), el('div', {}, name, detail), icon('next'));
@@ -111,12 +114,6 @@ function folders() {
 const folderLines = () => folders().map((folder) => line(address('folder', folder.name), title(folder.name), el('div', { className: 'quiet' }, plural(folder.notes.length, 'note')), 'folder'));
 
 // ---- Home
-const network = createNetwork($('network'));
-const target = (item) => {
-  const draft = item && drafts.get(item.id);
-  return (draft?.preview ?? item?.preview)?.notes[0]?.name ?? item?.changes[0]?.note ?? item?.note;
-};
-
 function home() {
   const count = state.waiting.length;
   const links = new Set(state.notes.flatMap((note) => note.links.filter((to) => to !== note.name).map((to) => [note.name, to].sort().join('\n')))).size;
@@ -189,7 +186,7 @@ function note() {
 }
 
 // ---- Inbox
-const sheet = (changed) => el('div', { className: 'change' }, el('div', { className: 'quiet' }, changed.name), changed.rows.map(changeRow),
+const sheet = (changed) => el('div', { className: 'change' }, el('a', { className: 'quiet', href: address('note', changed.path) }, fullName(changed.path)), changed.rows.map(changeRow),
   changed.metadata.length > 0 && el('details', {}, el('summary', {}, 'Source and date'), changed.metadata.map(changeRow)));
 
 function editor(item, draft) {
@@ -274,12 +271,20 @@ function suggestion(item) {
 
 function inbox() {
   const item = state.waiting.find((entry) => entry.id === current);
-  const undo = (change) => act(async () => { await call('/api/undo', { id: change.id }); await refresh(); say('Undone'); });
   return el('div', { className: 'view reading' }, heading('Inbox'),
     item ? suggestion(item) : block('', el('div', { className: 'line' }, el('div', {}, 'Nothing to review', el('div', { className: 'quiet' }, 'Say "save this to Memoria" in a connected chat, and it shows up here.')))),
-    state.history.length > 0 && block('Approved changes', state.history.map((change) => el('div', { className: 'line' },
-      el('div', {}, change.title, el('div', { className: 'quiet' }, `${change.notes.join(', ')}, ${moment(change.date)}`)),
-      change.undone ? el('span', { className: 'quiet' }, 'Undone') : el('button', { className: 'undo', ariaLabel: `Undo ${change.title}`, onclick: () => undo(change) }, 'Undo')))));
+    state.history.length > 0 && block('Approved changes', state.history.map(({ id, title: name, paths, date, undone }) =>
+      line(address('change', id), name, el('div', { className: 'quiet' }, [...paths.map(fullName), moment(date), undone && 'undone'].filter(Boolean).join(', '))))));
+}
+
+function approved() {
+  const undo = () => act(async () => { await call('/api/undo', { id: change.id }); await refresh(); say('Undone'); });
+  return el('div', { className: 'view reading' },
+    el('header', {}, el('nav', { className: 'crumbs quiet', ariaLabel: 'Location' }, el('a', { href: address('inbox') }, 'Inbox')),
+      heading(change?.title ?? 'This change is no longer listed'),
+      change && el('p', { className: 'quiet' }, `From ${change.from}, approved ${moment(change.date)}${change.undone ? ', undone' : ''}`)),
+    change && el('section', { className: 'card' }, change.notes.map(sheet),
+      !change.undone && el('div', { className: 'actions' }, el('button', { className: 'pill', onclick: undo }, 'Undo this change'))));
 }
 
 // ---- Connections
@@ -317,7 +322,7 @@ function navigation(place, name) {
   $('nav').replaceChildren(
     el('a', { className: 'brand', href: '#/' }, el('img', { src: '/icon.svg', alt: '' }), 'Memoria'),
     tab('#/', 'home', 'Home', !place),
-    tab(address('inbox'), 'inbox', 'Inbox', place === 'inbox', count > 0 && el('span', { className: 'badge', ariaLabel: `${count} waiting` }, count)),
+    tab(address('inbox'), 'inbox', 'Inbox', ['inbox', 'change'].includes(place), count > 0 && el('span', { className: 'badge', ariaLabel: `${count} waiting` }, count)),
     tab(address('notes'), 'notes', 'Notes', inNotes),
     tab(address('connections'), 'connections', 'Connections', place === 'connections'),
     el('div', { className: 'folders' }, folders().map((folder) => tab(address('folder', folder.name), 'folder', title(folder.name), folder.name === folderName, el('span', { className: 'count' }, folder.notes.length)))));
@@ -328,9 +333,8 @@ function render() {
   const count = state.waiting.length;
   document.title = `${count ? `(${count}) ` : ''}Memoria`;
   navigation(place, name);
-  const views = { inbox, notes, note, connections: connectionsPage, folder: () => folder(name) };
+  const views = { inbox, notes, note, change: approved, connections: connectionsPage, folder: () => folder(name) };
   $('main').replaceChildren((views[place] ?? home)());
-  network.setNotes(state.notes, new Set(state.waiting.map(target)));
   document.body.classList.toggle('calm', place in views);
 }
 
@@ -338,6 +342,7 @@ function render() {
 async function show() {
   const [place, path] = route();
   if (place === 'note') opened = await call('/api/note', { path }).catch(() => undefined);
+  if (place === 'change') change = await call('/api/change', { id: path }).catch(() => undefined);
   render();
 }
 
@@ -352,6 +357,7 @@ addEventListener('hashchange', async () => {
   document.querySelector('h1')?.focus({ preventScroll: true });
 });
 
+createNetwork($('network'));
 await act(refresh);
 // Waits while something is being written or decided, so nothing moves under the user's hands.
 const check = () => {

@@ -15,6 +15,7 @@ const actions = {
   '/api/approve': z.object({ id, changes: changesSchema, version: z.string() }),
   '/api/reject': z.object({ id }),
   '/api/undo': z.object({ id }),
+  '/api/change': z.object({ id }),
   '/api/note': z.object({ path: z.string().max(1000) }),
   '/api/search': z.object({ query: z.string().max(300) }),
 };
@@ -83,6 +84,7 @@ try {
         const input = actions[path].parse(body);
         return send(200, await review.preview(input.id, input.changes));
       }
+      if (path === '/api/change') return send(200, await review.change(actions[path].parse(body).id));
       if (path === '/api/note') return send(200, await review.note(actions[path].parse(body).path));
       if (path === '/api/search') return send(200, await review.search(actions[path].parse(body).query));
       if (path === '/api/approve') {

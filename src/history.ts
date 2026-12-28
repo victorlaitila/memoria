@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process';
+import { basename } from 'node:path';
 import { promisify } from 'node:util';
-import { ChangeError } from './changes.ts';
+import { ChangeError, type FileChange } from './changes.ts';
 
 const run = promisify(execFile);
 const APPROVED = 'Approved: ';
 const UNDID = 'Undoes: ';
 
-export type HistoryItem = { id: string; title: string; date: string; from: string; notes: string[]; undone: boolean };
+export type HistoryItem = { id: string; title: string; date: string; from: string; paths: string[]; undone: boolean };
 
 /** The vault's version history: a local git repository that never leaves the computer. */
 export class History {
@@ -57,9 +58,22 @@ export class History {
         title: subject!.slice(APPROVED.length),
         date: date!,
         from: /^From: (.*)$/m.exec(body!)?.[1] ?? '',
-        notes: files!.trim().split('\n').map((path) => path.replace(/^.*\//, '').replace(/\.md$/, '')),
+        paths: files!.trim().split('\n'),
         undone: undone.has(id),
       }));
+  }
+
+  /** The notes before and after one approved change. */
+  async changed(id: string): Promise<{ item: HistoryItem; files: FileChange[] }> {
+    const item = (await this.recent()).find((entry) => entry.id === id); // only listed changes, so an id can't reach anything else
+    if (!item) throw new ChangeError('This change is no longer in the list.');
+    const files = item.paths.map(async (path) => ({
+      name: basename(path, '.md'),
+      path,
+      before: await this.git('show', `${id}^:${path}`),
+      after: await this.git('show', `${id}:${path}`),
+    }));
+    return { item, files: await Promise.all(files) };
   }
 
   async undo(id: string) {

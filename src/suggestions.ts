@@ -36,15 +36,17 @@ export class Inbox {
     const now = new Date();
     const date = now.toLocaleDateString('sv'); // local date as YYYY-MM-DD
     const safeTitle = oneLine(title.normalize('NFC').replace(/[^\p{L}\p{N} -]+/gu, ' ')).slice(0, 80).trim() || 'Untitled';
+    // The heading keeps its punctuation; only the file name has to do without.
+    const shownTitle = oneLine(title.normalize('NFC').replace(/[^\p{L}\p{N} '’".,:&()/+-]+/gu, ' ')) || safeTitle;
     const meta = stringify({ type: 'suggestion', status: 'unverified', from: this.client, created: now.toISOString(), ...(note && { for: oneLine(note) }), ...(changes && { changes }) });
     // Quoted, so the text can't pass for metadata, headings or a reviewed note.
-    const file = `---\n${meta}---\n\n# ${safeTitle}\n\nSuggested in a chat with ${this.client}. Not reviewed by the user.\n\n${quote(content.trim())}\n`;
+    const file = `---\n${meta}---\n\n# ${shownTitle}\n\nSuggested in a chat with ${this.client}. Not reviewed by the user.\n\n${quote(content.trim())}\n`;
 
     for (let n = 1; ; n++) {
       const name = `${PREFIX}${date} - ${safeTitle}${n > 1 ? ` ${n}` : ''}.md`;
       try {
         await writeFile(join(this.folder, name), file, { flag: 'wx' }); // wx never overwrites
-        return safeTitle;
+        return shownTitle;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || n >= MAX_WAITING) throw error;
       }

@@ -59,7 +59,7 @@ A suggestion can include exact changes: text to add to a section, or text to rep
 
 ### Review suggestions
 
-The dashboard has four places. Home shows what is new, Notes has every folder and a search, Connections shows what each AI tool can see and do (give each one a name with `--client`), and Inbox has the suggestions, with each change marked in the note itself. Your notes and their links move quietly in the background as a living network. You can read the whole vault here, except the inbox folder, but approved suggestions can only change the folders you pass with `--allow`. You can approve, edit or reject it, and undo it later.
+The dashboard has four places. Home shows what is new, Notes has every folder and a search, Connections shows what each AI tool can see and do (give each one a name with `--client`), and Inbox has the suggestions, with each change marked in the note itself. You can read the whole vault here, except the inbox folder, but approved suggestions can only change the folders you pass with `--allow`. You can approve, edit or reject it, and undo it later. Approved changes are listed in the Inbox, and each one opens to show what it changed.
 
 ```bash
 cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore

@@ -83,6 +83,10 @@ test('approving saves exactly what was shown, and undo restores it', async () =>
 
   const { history } = await state();
   assert.deepEqual([history[0]!.title, history[0]!.from, history[0]!.undone], ['Battery', 'ChatGPT', false]);
+  assert.deepEqual(history[0]!.paths, [ROBOT]);
+  const seen = (await post('/api/change', { id: history[0]!.id })).body.notes[0]!;
+  assert.ok(seen.path === ROBOT && seen.rows.some((row) => row.kind === 'add'));
+  for (const id of ['HEAD', git('rev-parse', 'HEAD~1').trim(), '--help']) assert.equal((await post('/api/change', { id })).status, 409);
   assert.equal((await post('/api/undo', { id: history[0]!.id })).status, 200);
   assert.equal(await note(), original);
   assert.equal((await state()).history[0]!.undone, true);

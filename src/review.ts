@@ -51,6 +51,13 @@ const parts = (content: string) => {
 const links = (text: string) => [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]!.trim());
 const changedOnly = (rows: Row[]) => rows.filter((row) => row.kind === 'add' || row.kind === 'remove');
 
+const marked = ({ name, path, before, after }: FileChange) => ({
+  name,
+  path,
+  rows: compare(parts(before).body.trim(), parts(after).body.trim()),
+  metadata: changedOnly(compare(parts(before).meta, parts(after).meta)),
+});
+
 export class Review {
   private readonly vault: Vault;
   private readonly reader: Vault;
@@ -125,12 +132,7 @@ export class Review {
       // Approving sends this back, so what gets saved is what was on the screen.
       version: createHash('sha256').update(JSON.stringify(files)).digest('hex'),
       warnings,
-      notes: files.map(({ name, path, before, after }) => ({
-        name,
-        path,
-        rows: compare(parts(before).body.trim(), parts(after).body.trim()),
-        metadata: changedOnly(compare(parts(before).meta, parts(after).meta)),
-      })),
+      notes: files.map(marked),
     };
   }
 
@@ -171,6 +173,12 @@ export class Review {
     const note = (await this.reader.notes()).find((n) => n.path === path);
     if (!note) throw new ChangeError('This note is no longer in the knowledge bank.');
     return { path, text: note.body, sources: note.sources };
+  }
+
+  /** An approved change, marked in its notes the same way as when it was approved. */
+  async change(id: string) {
+    const { item, files } = await this.history.changed(id);
+    return { ...item, notes: files.map(marked) };
   }
 
   async search(query: string) {
