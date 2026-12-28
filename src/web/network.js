@@ -1,5 +1,5 @@
 // A living picture of the notes: every node is a note and every line a link. Notes fire, and the signal
-// travels along their links to the next ones. The faint nodes behind them are only decoration.
+// travels along their links to the next ones. It is a quiet background, so the page stays easy to read.
 
 const MINT = '143 229 180';
 const randomFrom = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -16,7 +16,7 @@ function sprite(stops) {
   return image;
 }
 
-export function createNetwork(canvas, label, onopen) {
+export function createNetwork(canvas) {
   const g = canvas.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const glow = sprite([[0, `rgb(${MINT} / 0.55)`], [0.25, `rgb(${MINT} / 0.2)`], [0.6, `rgb(${MINT} / 0.045)`], [1, `rgb(${MINT} / 0)`]]);
@@ -27,17 +27,13 @@ export function createNetwork(canvas, label, onopen) {
   let pulses = [];
   let width = 0;
   let height = 0;
-  let wide = true;
-  let hover;
-  let pointer;
   let last = 0;
   let next = 0;
-  let running;
 
-  /** Linked notes pull together, all others push apart, inside the free part of the picture. */
+  /** Linked notes pull together, all others push apart, across the whole page. */
   function arrange() {
     const random = randomFrom(17);
-    const box = wide ? { x: width * 0.42, y: height * 0.09, w: width * 0.52, h: height * 0.8 } : { x: width * 0.07, y: height * 0.09, w: width * 0.86, h: height * 0.55 };
+    const box = { x: width * 0.04, y: height * 0.05, w: width * 0.92, h: height * 0.9 };
     // Laid out freely in a round space first, then fitted to the picture.
     nodes.forEach((n, i) => { const a = i * 2.39996, r = Math.sqrt(i + 0.5); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; });
     for (let step = 0; step < 320; step++) {
@@ -85,7 +81,7 @@ export function createNetwork(canvas, label, onopen) {
   function fire(node, life) {
     node.energy = 1;
     const ways = [...node.edges].sort(() => Math.random() - 0.5).slice(0, life > 2 ? 4 : 2);
-    for (const edge of ways) if (pulses.length < 60) pulses.push({ edge, from: node, t: 0, life, speed: (150 + Math.random() * 90) / Math.max(40, Math.hypot(edge.a.x - edge.b.x, edge.a.y - edge.b.y)) });
+    for (const edge of ways) if (pulses.length < 60) pulses.push({ edge, from: node, t: 0, life, speed: (90 + Math.random() * 60) / Math.max(40, Math.hypot(edge.a.x - edge.b.x, edge.a.y - edge.b.y)) });
   }
 
   const middle = ({ a, b, bend }) => [(a.px + b.px) / 2 + (b.py - a.py) * bend, (a.py + b.py) / 2 - (b.px - a.px) * bend];
@@ -94,7 +90,7 @@ export function createNetwork(canvas, label, onopen) {
   function draw(now) {
     if (!width) return; // not on the page yet
     const time = now / 1000, step = Math.min(0.05, Math.max(0, time - last)); last = time;
-    if (!still && time > next && nodes.length) { fire(nodes[Math.floor(Math.random() * nodes.length)], 3); next = time + 0.25 + Math.random() * 0.55; }
+    if (!still && time > next && nodes.length) { fire(nodes[Math.floor(Math.random() * nodes.length)], 3); next = time + 0.6 + Math.random() * 0.9; }
     g.clearRect(0, 0, width, height);
     g.globalCompositeOperation = 'lighter';
 
@@ -110,16 +106,13 @@ export function createNetwork(canvas, label, onopen) {
       n.px = n.x + Math.sin(time * 0.34 * n.drift + n.phase) * 7; n.py = n.y + Math.cos(time * 0.29 * n.drift + n.phase * 1.7) * 6;
       n.energy *= Math.exp(-step * 1.9);
     }
-    hover = pointer && nodes.reduce((best, n) => { const d = Math.hypot(n.px - pointer[0], n.py - pointer[1]); return d < (best?.d ?? 24) ? { n, d } : best; }, undefined)?.n;
-    canvas.style.cursor = hover ? 'pointer' : '';
-
     for (const e of edges) {
       e.energy *= Math.exp(-step * 2.2);
-      const chosen = hover && (e.a === hover || e.b === hover), light = chosen ? 0.75 : (0.17 + 0.55 * e.energy) * (hover ? 0.4 : 1), [mx, my] = middle(e);
+      const light = 0.17 + 0.55 * e.energy, [mx, my] = middle(e);
       const fade = g.createLinearGradient(e.a.px, e.a.py, e.b.px, e.b.py + 0.01);
       // Brighter near the notes than in the middle, so many lines stay calm.
       fade.addColorStop(0, `rgb(${MINT} / ${Math.min(1, light * 1.7)})`); fade.addColorStop(0.5, `rgb(${MINT} / ${light * 0.75})`); fade.addColorStop(1, `rgb(${MINT} / ${Math.min(1, light * 1.7)})`);
-      g.strokeStyle = fade; g.lineWidth = chosen ? 1.5 : 0.9 + e.energy * 0.9;
+      g.strokeStyle = fade; g.lineWidth = 0.9 + e.energy * 0.9;
       g.beginPath(); g.moveTo(e.a.px, e.a.py); g.quadraticCurveTo(mx, my, e.b.px, e.b.py); g.stroke();
     }
 
@@ -134,47 +127,27 @@ export function createNetwork(canvas, label, onopen) {
     });
 
     for (const n of nodes) {
-      const near = hover && n.edges.some((e) => e.a === hover || e.b === hover), strong = n === hover || n.waiting, dim = hover && !near && n !== hover ? 0.35 : 1;
-      const blink = still ? 0.6 : 0.5 + 0.5 * Math.sin(time * (0.7 + n.drift * 0.5) + n.phase), power = Math.max(n.energy, strong ? 0.9 : near ? 0.5 : 0);
-      const halo = n.r * (4.5 + power * 5.5); g.globalAlpha = (0.28 + 0.22 * blink + 0.5 * power) * dim; g.drawImage(glow, n.px - halo, n.py - halo, halo * 2, halo * 2);
-      const r = n.r * (1 + power * 0.35); g.globalAlpha = (0.5 + 0.25 * blink + 0.4 * power) * dim; g.drawImage(core, n.px - r, n.py - r, r * 2, r * 2);
+      const blink = still ? 0.6 : 0.5 + 0.5 * Math.sin(time * (0.7 + n.drift * 0.5) + n.phase), power = Math.max(n.energy, n.waiting ? 0.9 : 0);
+      const halo = n.r * (4.5 + power * 5.5); g.globalAlpha = 0.28 + 0.22 * blink + 0.5 * power; g.drawImage(glow, n.px - halo, n.py - halo, halo * 2, halo * 2);
+      const r = n.r * (1 + power * 0.35); g.globalAlpha = 0.5 + 0.25 * blink + 0.4 * power; g.drawImage(core, n.px - r, n.py - r, r * 2, r * 2);
       if (n.waiting && !still) { const beat = (time * 0.45) % 1; g.globalAlpha = (1 - beat) * 0.7; g.strokeStyle = `rgb(${MINT})`; g.lineWidth = 1.2; g.beginPath(); g.arc(n.px, n.py, n.r + 3 + beat * 20, 0, 7); g.stroke(); }
     }
-    g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out';
-    // Fades out behind the words and towards the edges, so the page has no visible frame.
-    const veil = (x0, y0, x1, y1, stops) => { const f = g.createLinearGradient(x0, y0, x1, y1); stops.forEach(([at, a]) => f.addColorStop(at, `rgb(0 0 0 / ${a})`)); g.fillStyle = f; g.fillRect(0, 0, width, height); };
-    if (wide) veil(0, 0, width * 0.5, 0, [[0, 1], [0.55, 0.85], [1, 0]]);
-    veil(0, height * (wide ? 0.72 : 0.56), 0, height, [[0, 0], [wide ? 1 : 0.55, 1]]);
-    g.globalCompositeOperation = 'source-over';
-
-    label.hidden = !hover;
-    if (hover) {
-      label.textContent = hover.name;
-      label.style.transform = `translate(${Math.max(8, Math.min(width - label.offsetWidth - 8, hover.px - label.offsetWidth / 2))}px, ${Math.max(8, hover.py - label.offsetHeight - 14)}px)`;
-    }
+    g.globalAlpha = 1;
   }
 
   function resize() {
     const box = canvas.getBoundingClientRect();
     if (!box.width || (box.width === width && box.height === height)) return;
-    width = box.width; height = box.height; wide = matchMedia('(min-width: 64.01rem)').matches; // same limit as in the stylesheet
+    width = box.width; height = box.height;
     const scale = Math.min(2, devicePixelRatio || 1);
     canvas.width = width * scale; canvas.height = height * scale;
     g.setTransform(scale, 0, 0, scale, 0, 0);
     arrange();
     if (still) draw(0);
   }
-  const place = (event) => { const box = canvas.getBoundingClientRect(); return [event.clientX - box.left, event.clientY - box.top]; };
-  canvas.onpointermove = (event) => { if (event.pointerType === 'mouse') { pointer = place(event); if (still) draw(0); } };
-  canvas.onpointerleave = () => { pointer = undefined; if (still) draw(0); };
-  canvas.onclick = (event) => { pointer = place(event); draw(performance.now()); const found = hover; pointer = undefined; if (found) onopen(found.name); };
   new ResizeObserver(resize).observe(canvas);
 
-  let shown = 0; // 60 frames a second is enough, also on faster screens
-  const loop = (now) => { if (now - shown > 14) { shown = now; draw(now); } running = requestAnimationFrame(loop); };
-  return {
-    setNotes,
-    /** Only runs while Home is on screen. */
-    run(on) { cancelAnimationFrame(running); running = undefined; if (on && !still) running = requestAnimationFrame(loop); },
-  };
+  let shown = 0; // 30 frames a second is enough for something this slow, and saves battery
+  if (!still) requestAnimationFrame(function loop(now) { if (now - shown > 30) { shown = now; draw(now); } requestAnimationFrame(loop); });
+  return { setNotes };
 }

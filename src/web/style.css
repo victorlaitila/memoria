@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
-  --ground: #070b09; --mint: #8fe5b4; --text: #eff5f1; --quiet: rgb(222 237 229 / 0.6); --stop: #ffb4a8;
-  --group: rgb(196 228 211 / 0.06); --hover: rgb(196 228 211 / 0.07); --line: rgb(214 238 225 / 0.09); --soft: rgb(214 238 225 / 0.1);
+  --ground: #070b09; --mint: #8fe5b4; --text: #eff5f1; --quiet: rgb(222 237 229 / 0.67); --stop: #ffb4a8;
+  --group: rgb(18 25 22 / 0.91); --hover: rgb(196 228 211 / 0.07); --line: rgb(214 238 225 / 0.09); --soft: rgb(214 238 225 / 0.1);
   --bar: rgb(15 23 19 / 0.78); --side: 15rem; --gap: clamp(1.1rem, 4vw, 3rem);
 }
 * { box-sizing: border-box; }
@@ -18,8 +18,12 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 .quiet { color: var(--quiet); font-size: 0.875rem; }
 :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 
+/* Behind everything, and quieter still where there is text to read. lvh, so a phone's address bar doesn't move it */
+#network { position: fixed; z-index: -1; inset: 0; width: 100%; height: 100vh; height: 100lvh; pointer-events: none; opacity: 0.38; transition: opacity 0.6s; }
+.calm #network { opacity: 0.16; }
+
 /* Sidebar on a computer or tablet, tab bar on a phone */
-#nav { position: fixed; inset: 0 auto 0 0; width: var(--side); padding: 1.5rem 0.9rem; overflow-y: auto; border-right: 1px solid var(--line); background: rgb(196 228 211 / 0.025); display: flex; flex-direction: column; gap: 0.15rem; }
+#nav { position: fixed; inset: 0 auto 0 0; width: var(--side); padding: 1.5rem 0.9rem; overflow-y: auto; border-right: 1px solid var(--line); background: rgb(10 16 13 / 0.8); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); display: flex; flex-direction: column; gap: 0.15rem; }
 .brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; padding: 0 0.65rem 1.25rem; }
 .brand img { width: 1.75rem; height: 1.75rem; margin: -0.1rem; }
 .tab { display: flex; align-items: center; gap: 0.7rem; min-height: 2.35rem; padding: 0 0.65rem; border-radius: 0.65rem; font-size: 0.9375rem; color: var(--quiet); }
@@ -33,13 +37,6 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentCo
 #main { margin-left: var(--side); min-height: 100vh; min-height: 100dvh; padding: 2.5rem var(--gap) 4rem; }
 .view { max-width: 60rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
 .view.reading > * { max-width: 44rem; width: 100%; } /* same left edge on every page, shorter lines */
-
-/* Home */
-.hero { position: relative; height: clamp(20rem, 52vh, 30rem); margin: -2.5rem calc(-1 * var(--gap)) 0; display: flex; align-items: center; padding: 0 var(--gap); }
-.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hero .words { position: relative; max-width: 22rem; display: grid; justify-items: start; gap: 0.5rem; pointer-events: none; }
-.hero .words .pill { pointer-events: auto; margin-top: 0.6rem; }
-.hero .name { position: absolute; left: 0; top: 0; padding: 0.25rem 0.7rem; border-radius: 999px; background: var(--bar); border: 1px solid var(--line); font-size: 0.8125rem; white-space: nowrap; pointer-events: none; }
 
 /* Grouped lists, used for folders, notes and changes */
 .block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.65rem; }
@@ -123,7 +120,6 @@ textarea { min-height: 7rem; resize: vertical; }
 #status { position: fixed; z-index: 3; left: 50%; bottom: calc(1.5rem + var(--tabs, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); border-radius: 1.2rem; padding: 0.6rem 1.1rem; font-size: 0.9375rem; background: var(--bar); border: 1px solid var(--line); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); }
 #status:empty { display: none; }
 
-@media (max-width: 64rem) { .hero { height: 25rem; align-items: flex-end; } }
 @media (min-width: 47.01rem) { .phone { display: none; } } /* the sidebar already lists the folders */
 @media (max-width: 47rem) {
   :root { --side: 0rem; --tabs: calc(3.4rem + env(safe-area-inset-bottom)); }
@@ -134,9 +130,8 @@ textarea { min-height: 7rem; resize: vertical; }
   .tab[aria-current] { color: var(--mint); }
   .badge { position: absolute; top: 0.25rem; left: calc(50% + 0.35rem); margin: 0; min-width: 1.05rem; line-height: 1.05rem; padding: 0 0.3rem; font-size: 0.6875rem; }
   #main { padding: calc(1.5rem + env(safe-area-inset-top)) 1.1rem calc(2rem + var(--tabs)); }
-  .hero { margin-top: calc(-1.5rem - env(safe-area-inset-top)); }
   .pill { min-height: 2.5rem; padding: 0 1.15rem; }
   .round { width: 2.5rem; height: 2.5rem; }
 }
-@media (prefers-reduced-transparency: reduce) { #nav, #status, .hero .name { background: #0f1713; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (prefers-reduced-transparency: reduce) { #nav, #status { background: #0f1713; -webkit-backdrop-filter: none; backdrop-filter: none; } #network { display: none; } }
 @media (prefers-reduced-motion: reduce) { .pill { transition: none; } }

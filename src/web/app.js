@@ -110,10 +110,7 @@ function folders() {
 const folderLines = () => folders().map((folder) => line(address('folder', folder.name), title(folder.name), el('div', { className: 'quiet' }, plural(folder.notes.length, 'note')), 'folder'));
 
 // ---- Home
-const canvas = el('canvas', { ariaLabel: 'Your notes and the links between them, as a network' });
-canvas.setAttribute('role', 'img');
-const label = el('div', { className: 'name', hidden: true });
-const network = createNetwork(canvas, label, (name) => (location.hash = noteAddress(name)));
+const network = createNetwork($('network'));
 const target = (item) => {
   const draft = item && drafts.get(item.id);
   return (draft?.preview ?? item?.preview)?.notes[0]?.name ?? item?.changes[0]?.note ?? item?.note;
@@ -122,14 +119,12 @@ const target = (item) => {
 function home() {
   const count = state.waiting.length;
   const links = new Set(state.notes.flatMap((note) => note.links.filter((to) => to !== note.name).map((to) => [note.name, to].sort().join('\n')))).size;
-  network.setNotes(state.notes, new Set(state.waiting.map(target)));
   const recent = state.notes.filter((note) => note.updated).sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name));
   return el('div', { className: 'view' },
-    el('section', { className: 'hero' }, canvas, label,
-      el('div', { className: 'words' },
-        heading(count ? `${plural(count, 'suggestion')} to review` : 'Everything is up to date'),
-        el('p', { className: 'quiet' }, `${plural(state.notes.length, 'note')} and ${plural(links, 'link')} in your knowledge bank`),
-        count > 0 && el('a', { className: 'pill main', href: address('inbox') }, 'Review'))),
+    el('header', {},
+      heading(count ? `${plural(count, 'suggestion')} to review` : 'Everything is up to date'),
+      el('p', { className: 'quiet' }, `${plural(state.notes.length, 'note')} and ${plural(links, 'link')} in your knowledge bank`),
+      count > 0 && el('div', { className: 'actions' }, el('a', { className: 'pill main', href: address('inbox') }, 'Review'))),
     recent.length > 0 && block('Recently updated', recent.slice(0, 6).map((note) => noteLine(note, day(note.updated)))),
     el('div', { className: 'phone' }, block('Folders', folderLines())));
 }
@@ -308,7 +303,8 @@ function render() {
   navigation(place, name);
   const views = { inbox, notes, note, folder: () => folder(name) };
   $('main').replaceChildren((views[place] ?? home)());
-  network.run(!(place in views));
+  network.setNotes(state.notes, new Set(state.waiting.map(target)));
+  document.body.classList.toggle('calm', place in views);
 }
 
 /** Fetches the note first when one is on screen, so an old version is never shown. */
