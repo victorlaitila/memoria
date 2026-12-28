@@ -7,6 +7,7 @@ const DRAWINGS = {
   inbox: 'M4 13.5 6.5 6h11l2.5 7.5V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 13.5h4.5l1.2 2.2h4.6l1.2-2.2H20',
   notes: 'M7 4h7l4 4v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM14 4v4h4M9 12.5h6M9 16h4',
   folder: 'M4 7.5a1 1 0 0 1 1-1h4.2l1.8 2H19a1 1 0 0 1 1 1V17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
+  connections: 'M9 8V4M15 8V4M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v3',
   search: 'M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM15.5 15.5 20 20',
   back: 'M15 5l-7 7 7 7',
   next: 'M9 5l7 7-7 7',
@@ -281,6 +282,31 @@ function inbox() {
       change.undone ? el('span', { className: 'quiet' }, 'Undone') : el('button', { className: 'undo', ariaLabel: `Undo ${change.title}`, onclick: () => undo(change) }, 'Undo')))));
 }
 
+// ---- Connections
+const ABILITIES = { overview: 'See a list of the notes', search: 'Search the notes', read: 'Read the notes', suggest: 'Suggest changes for you to approve' };
+
+function connection({ client, tools, started, used, sees }) {
+  const seen = new Set(sees);
+  const full = state.notes.every((entry) => !entry.editable || seen.has(entry.path));
+  const parts = folders().map((folder) => ({ ...folder, open: folder.notes.filter((entry) => seen.has(entry.path)) }));
+  const amount = ({ name, notes, open }) => `${title(name)} (${open.length === notes.length ? `all\u00a0${notes.length}` : `${open.length}\u00a0of\u00a0${notes.length}`})`;
+  const closed = parts.filter(({ open }) => !open.length).map(({ name }) => title(name));
+  const fact = (name, ...value) => el('div', {}, el('dt', { className: 'quiet' }, name), el('dd', {}, value));
+  return el('section', { className: 'card' },
+    el('div', { className: 'top' }, el('h2', {}, client), el('span', { className: `tag${full ? ' full' : ''}` }, full ? 'Full scope' : 'Limited scope')),
+    el('p', { className: 'quiet' }, used ? `Last used ${moment(used)}` : `Last started ${moment(started)}, no use recorded since tracking began`),
+    el('dl', {},
+      fact('Can see', parts.filter(({ open }) => open.length).map(amount).join(', ') || 'Nothing'),
+      closed.length > 0 && fact("Can't see", closed.join(', ')),
+      fact('Tools', el('ul', {}, tools.map((tool) => el('li', {}, ABILITIES[tool] ?? tool, ' ', el('code', { className: 'quiet' }, tool)))))),
+    el('details', {}, el('summary', {}, `Show the ${plural(sees.length, 'note')} it can see`),
+      el('ul', { className: 'names' }, state.notes.filter((entry) => seen.has(entry.path)).map((entry) => el('li', {}, el('a', { className: 'link', href: address('note', entry.path) }, entry.name))))));
+}
+
+const connectionsPage = () => el('div', { className: 'view reading' },
+  el('header', {}, heading('Connections'), el('p', { className: 'quiet' }, 'AI tools that have connected to Memoria. None of them can change or delete your notes.')),
+  state.connections.length ? state.connections.map(connection) : block('', el('div', { className: 'line quiet' }, 'No AI tool has connected yet.')));
+
 // ---- The page
 function navigation(place, name) {
   const count = state.waiting.length;
@@ -293,6 +319,7 @@ function navigation(place, name) {
     tab('#/', 'home', 'Home', !place),
     tab(address('inbox'), 'inbox', 'Inbox', place === 'inbox', count > 0 && el('span', { className: 'badge', ariaLabel: `${count} waiting` }, count)),
     tab(address('notes'), 'notes', 'Notes', inNotes),
+    tab(address('connections'), 'connections', 'Connections', place === 'connections'),
     el('div', { className: 'folders' }, folders().map((folder) => tab(address('folder', folder.name), 'folder', title(folder.name), folder.name === folderName, el('span', { className: 'count' }, folder.notes.length)))));
 }
 
@@ -301,7 +328,7 @@ function render() {
   const count = state.waiting.length;
   document.title = `${count ? `(${count}) ` : ''}Memoria`;
   navigation(place, name);
-  const views = { inbox, notes, note, folder: () => folder(name) };
+  const views = { inbox, notes, note, connections: connectionsPage, folder: () => folder(name) };
   $('main').replaceChildren((views[place] ?? home)());
   network.setNotes(state.notes, new Set(state.waiting.map(target)));
   document.body.classList.toggle('calm', place in views);

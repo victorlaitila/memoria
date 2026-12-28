@@ -186,6 +186,24 @@ test('the dashboard can read the whole vault, but suggestions still change only 
   for (const file of ['', 'app.js', 'markdown.js', 'network.js', 'style.css', 'icon.svg']) assert.equal((await fetch(`${base}/${file}`)).status, 200);
 });
 
+test('the dashboard shows what each connection can really see and do, and when it was used', async () => {
+  type Shown = { client: string; tools: string[]; used?: string; sees: string[] };
+  await chat.callTool({ name: 'overview', arguments: {} });
+  let shown: Shown[] = [];
+  for (let i = 0; i < 50 && !shown[0]?.used; i++) {
+    shown = ((await state()) as unknown as { connections: Shown[] }).connections;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(shown.map(({ client }) => client), ['ChatGPT']);
+  assert.deepEqual(shown[0]!.tools, (await chat.listTools()).tools.map(({ name }) => name));
+  assert.ok(Date.now() - Date.parse(shown[0]!.used!) < 60_000);
+  assert.ok(shown[0]!.sees.includes(ROBOT) && !shown[0]!.sees.some((path) => path.startsWith('Private/')));
+  assert.doesNotMatch(git('status', '--short', '--untracked-files=all'), /\.memoria/);
+
+  await writeFile(join(vault, '.memoria/connections/broken.json'), '{');
+  assert.equal(((await state()) as unknown as { connections: Shown[] }).connections.length, 1);
+});
+
 test('other websites and made-up file names are refused', async () => {
   await suggest('Safe', [add('- One lock')]);
   const { id } = await waiting('Safe');

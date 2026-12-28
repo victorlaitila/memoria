@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { applyChanges, ChangeError, changesSchema, type Change, type FileChange } from './changes.ts';
 import type { History } from './history.ts';
+import { connections } from './connections.ts';
 import { search } from './search.ts';
 import { frontmatterLength, normalise, sectionNames, type Vault } from './vault.ts';
 
@@ -162,7 +163,7 @@ export class Review {
       sections: sectionNames(n),
       links: [...new Set([...links(n.body), ...[...n.related, ...n.sources].map((link) => link.split(/[|#]/)[0]!)].flatMap((link) => names.get(normalise(link.split('/').at(-1)!)) ?? []))],
     }));
-    return { waiting, notes, history: await this.history.recent() };
+    return { waiting, notes, connections: await connections(this.vault.root, all), history: await this.history.recent() };
   }
 
   /** One note as text, for reading in the dashboard. */

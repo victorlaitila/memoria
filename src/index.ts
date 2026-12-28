@@ -1,7 +1,8 @@
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { createServer } from './server.ts';
+import { report } from './connections.ts';
+import { createServer, toolNames } from './server.ts';
 import { Inbox } from './suggestions.ts';
 import { Vault } from './vault.ts';
 
@@ -12,10 +13,10 @@ try {
       vault: { type: 'string' },
       allow: { type: 'string', multiple: true, default: [] },
       suggest: { type: 'string' },
-      client: { type: 'string', default: 'an AI tool' },
+      client: { type: 'string', default: 'Unnamed AI tool' },
     },
   });
-  if (!values.vault) throw new Error('Usage: node src/index.ts --vault <path> --allow <folder or note> [--allow ...] [--suggest <folder> --client <name>]');
+  if (!values.vault) throw new Error('Usage: node src/index.ts --vault <path> --allow <folder or note> [--allow ...] [--client <name>] [--suggest <folder>]');
   const root = resolve(values.vault);
   const vault = new Vault(root, values.allow);
   const count = await vault.check();
@@ -26,7 +27,14 @@ try {
     inbox = new Inbox(resolve(root, values.suggest), values.client);
     await inbox.check(root);
   }
-  await createServer(vault, inbox).connect(new StdioServerTransport());
+  const used = await report(root, { client: values.client, allow: values.allow, tools: toolNames(Boolean(inbox)) });
+  const transport = new StdioServerTransport();
+  await createServer(vault, inbox).connect(transport);
+  const handle = transport.onmessage;
+  transport.onmessage = (message, ...rest) => {
+    if ('method' in message && message.method === 'tools/call') used();
+    handle?.(message, ...rest);
+  };
   console.error(`[memoria] ready, ${inbox ? 'can add suggestions' : 'read-only'}, ${count} notes available`);
 } catch (error) {
   console.error(`[memoria] ${error instanceof Error ? error.message : error}`);
