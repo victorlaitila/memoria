@@ -15,6 +15,7 @@ const actions = {
   '/api/approve': z.object({ id, changes: changesSchema, version: z.string() }),
   '/api/reject': z.object({ id }),
   '/api/undo': z.object({ id }),
+  '/api/note': z.object({ path: z.string().max(1000) }),
 };
 
 async function readJson(request: IncomingMessage) {
@@ -47,20 +48,27 @@ try {
   const history = new History(root);
   await history.check();
   const review = new Review(vault, folder, history);
-  const page = join(import.meta.dirname, 'dashboard.html');
+  const files: Record<string, [string, string]> = {
+    '/': ['dashboard.html', 'text/html; charset=utf-8'],
+    '/brain.js': ['brain.js', 'text/javascript; charset=utf-8'],
+  };
 
   const server = createServer(async (request, response) => {
     const send = (status: number, body: unknown) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     response.setHeader('cache-control', 'no-store');
     response.setHeader('x-content-type-options', 'nosniff');
-    response.setHeader('content-security-policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    response.setHeader('content-security-policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     try {
       // Other websites open in the same browser must not be able to read notes or approve anything.
       const { host, origin } = request.headers;
       const { localPort } = request.socket;
       if (host !== `localhost:${localPort}` && host !== `127.0.0.1:${localPort}`) return send(403, { error: 'Not allowed.' });
       const path = request.url ?? '/';
-      if (request.method === 'GET' && path === '/') return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(await readFile(page));
+      if (request.method === 'GET' && Object.hasOwn(files, path)) {
+        const [file, type] = files[path]!;
+        const content = await readFile(join(import.meta.dirname, file));
+        return response.writeHead(200, { 'content-type': type }).end(content);
+      }
       if (request.method === 'GET' && path === '/api/state') return send(200, await review.state());
       if (request.method !== 'POST' || !Object.hasOwn(actions, path)) return send(404, { error: 'Not found.' });
       if (origin !== `http://${host}` || request.headers['content-type'] !== 'application/json') return send(403, { error: 'Not allowed.' });
@@ -70,6 +78,7 @@ try {
         const input = actions[path].parse(body);
         return send(200, await review.preview(input.id, input.changes));
       }
+      if (path === '/api/note') return send(200, await review.note(actions[path].parse(body).path));
       if (path === '/api/approve') {
         const input = actions[path].parse(body);
         await review.approve(input.id, input.changes, input.version);

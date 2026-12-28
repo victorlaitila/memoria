@@ -59,7 +59,7 @@ A suggestion can include exact changes: text to add to a section, or text to rep
 
 ### Review suggestions
 
-The dashboard shows each change marked in the note itself. You can approve, edit or reject it, and undo it later.
+The dashboard shows your notes as a glass brain: every light is a note and every fibre a link. Click a light to read the note. Suggestions show each change marked in the note itself. You can approve, edit or reject it, and undo it later.
 
 ```bash
 cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore

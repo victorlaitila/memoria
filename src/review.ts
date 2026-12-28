@@ -46,6 +46,7 @@ const parts = (content: string) => {
   const length = frontmatterLength(text);
   return { meta: text.slice(0, length), body: text.slice(length) };
 };
+const links = (text: string) => [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]!.trim());
 const changedOnly = (rows: Row[]) => rows.filter((row) => row.kind === 'add' || row.kind === 'remove');
 
 export class Review {
@@ -108,7 +109,6 @@ export class Review {
   private async describe(files: FileChange[]): Promise<Preview> {
     const notes = await this.vault.notes();
     const known = new Set((await this.vault.allNames()).map(normalise));
-    const links = (text: string) => [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]!.trim());
     const warnings: string[] = [];
     for (const { name, before, after } of files) {
       const old = new Set(links(before));
@@ -147,8 +147,23 @@ export class Review {
       }),
     );
     waiting.sort((a, b) => a.created.localeCompare(b.created));
-    const notes = (await this.vault.notes()).map((n) => ({ name: n.name, sections: sectionNames(n) })).filter((n) => n.sections.length);
+    const all = await this.vault.notes();
+    const names = new Map(all.map((n) => [normalise(n.name), n.name]));
+    const notes = all.map((n) => ({
+      name: n.name,
+      path: n.path,
+      folder: n.path.split('/').slice(0, -1)[0] ?? '',
+      sections: sectionNames(n),
+      links: [...new Set(links(n.body).flatMap((link) => names.get(normalise(link.split('/').at(-1)!)) ?? []))],
+    }));
     return { waiting, notes, history: await this.history.recent() };
+  }
+
+  /** One note as text, for reading in the dashboard. Only notes the vault allows. */
+  async note(path: string) {
+    const note = (await this.vault.notes()).find((n) => n.path === path);
+    if (!note) throw new ChangeError('This note is no longer available.');
+    return { name: note.name, text: note.body };
   }
 
   async preview(id: string, changes: Change[]) {

@@ -166,6 +166,16 @@ test('several notes change together', async () => {
   assert.doesNotMatch(await note(), /wheel/);
 });
 
+test('the dashboard gets the links between notes, and can read only the allowed ones', async () => {
+  const { notes } = (await state()) as unknown as { notes: { name: string; folder: string; links: string[] }[] };
+  assert.ok(!notes.some((n) => n.name === 'Health' || n.links.includes('Health')));
+  assert.deepEqual(notes.find((n) => n.name === 'Career Overview')!.links, ['Moonbase Oy - Backend Developer']);
+  assert.equal(notes.find((n) => n.name === 'Plant Watering Robot')!.folder, 'Projects');
+  assert.match(((await post('/api/note', { path: ROBOT })).body as unknown as { text: string }).text, /One pump/);
+  for (const path of ['Private/Health.md', '../Private/Health.md', 'Inbox/x.md']) assert.equal((await post('/api/note', { path })).status, 409);
+  assert.match(await (await fetch(`${base}/brain.js`)).text(), /createBrain/);
+});
+
 test('other websites and made-up file names are refused', async () => {
   await suggest('Safe', [add('- One lock')]);
   const { id } = await waiting('Safe');

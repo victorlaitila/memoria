@@ -53,7 +53,7 @@ function describeOverview(notes: Note[]) {
 }
 
 export function createServer(vault: Vault, inbox?: Inbox) {
-  const server = new McpServer({ name: 'memoria', version: '0.3.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
+  const server = new McpServer({ name: 'memoria', version: '0.4.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
 
   server.registerTool(
     'overview',
@@ -119,7 +119,7 @@ export function createServer(vault: Vault, inbox?: Inbox) {
         description:
           'Suggest an addition or correction to the vault. Use this when the user asks you to save or remember something in Memoria, or agrees to it. ' +
           'Read the section you want to change first, and include the exact changes whenever an existing note fits. If none fits, leave changes out. ' +
-          'Include only what the user said or confirmed, not your own guesses. Never include passwords, ID, account, card or policy numbers, amounts of money, or medical details.',
+          'Include only what the user said or confirmed, not your own guesses. Never include passwords, ID, account, card or policy numbers, amounts of money, or medical records. Health facts that matter for everyday advice are fine, such as allergies or an injury that limits training.',
         inputSchema: z.object({
           title: z.string().trim().min(1).max(120).describe('Short topic, for example "New notice period".'),
           content: z.string().trim().min(1).max(4000).describe('What the user said, in a few short sentences in English, with dates where they matter. Say what is uncertain.'),
