@@ -4,9 +4,10 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import * as z from 'zod';
 import { ChangeError, changesSchema } from './changes.ts';
-import { History } from './history.ts';
+import { connections } from './connections.ts';
+import { DiskFiles } from './files.ts';
+import { GitHistory } from './history.ts';
 import { Review } from './review.ts';
-import { Inbox } from './suggestions.ts';
 import { Vault, WholeVault } from './vault.ts';
 
 const id = z.string().max(300);
@@ -43,14 +44,14 @@ try {
   });
   if (!values.vault || !values.inbox) throw new Error('Usage: node src/dashboard.ts --vault <path> --allow <folder or note> [--allow ...] --inbox <folder> [--port 4747]');
   const root = resolve(values.vault);
-  const vault = new Vault(root, values.allow);
+  const notes = new DiskFiles(root);
+  const vault = new Vault(notes, values.allow);
   await vault.check();
   if (vault.isAllowed(join(values.inbox, 'x'))) throw new Error('--inbox must not be a folder that is also allowed.');
-  const folder = resolve(root, values.inbox);
-  await new Inbox(folder, '').check(root);
-  const history = new History(root);
+  const folder = await notes.folder(values.inbox, '--inbox');
+  const history = new GitHistory(root);
   await history.check();
-  const review = new Review(vault, new WholeVault(root, values.inbox), folder, history);
+  const review = new Review(vault, new WholeVault(notes, folder), folder, history, (all) => connections(root, all));
   const files: Record<string, [string, string]> = {
     '/': ['web/index.html', 'text/html; charset=utf-8'],
     '/style.css': ['web/style.css', 'text/css; charset=utf-8'],

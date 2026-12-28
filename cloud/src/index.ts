@@ -1,39 +1,39 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { DurableObject, env } from 'cloudflare:workers';
 import { AuthorizationError, CimdFetchError, OAuthProvider, type ConsentDescription, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { createServer } from '../../src/server.ts';
-import type { Inbox } from '../../src/suggestions.ts';
+import { SqlStore, type Sql } from '../../src/sql-store.ts';
+import { Inbox } from '../../src/suggestions.ts';
 import { Vault } from '../../src/vault.ts';
 import notes from './notes.json';
 
+type Storage = { sql: Sql; transactionSync<T>(work: () => T): T };
+type DurableObjectState = { storage: Storage; blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T> };
 type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): { fetch(request: Request): Promise<Response> } } };
 const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as Record<'PUBLIC_URL' | 'TEAM_DOMAIN' | 'POLICY_AUD' | 'OWNER_EMAIL', string>;
 for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL })) {
   if (!value) throw new Error(`The setting ${name} is missing.`); // without it, a check below could pass for anyone
 }
 
-const ROOT = '/tmp/vault';
-
-/** Cloudflare gives every request its own empty /tmp, so the vault code can read files as it does on the Mac. */
-function openVault() {
-  for (const [path, content] of Object.entries(notes)) {
-    mkdirSync(dirname(join(ROOT, path)), { recursive: true });
-    writeFileSync(join(ROOT, path), content);
-  }
-  return new Vault(ROOT, ['Career', 'Projects', 'Filler']);
-}
-
-// Suggestions are thrown away until the real storage is built.
-const inbox = { add: async ({ title }: { title: string }) => title } as unknown as Inbox;
-const mcp = createMcpHandler(() => createServer(openVault(), inbox));
-
-/** Reads and searches the notes. A Worker on the free plan gets 10 ms per request, which is too little for this. */
+/** Keeps the notes and works with them. A Worker on the free plan gets 10 ms per request, which is too little for this. */
 export class Memoria extends DurableObject {
+  private readonly mcp: ReturnType<typeof createMcpHandler>;
+
+  constructor(state: DurableObjectState, bindings: Env) {
+    super(state, bindings);
+    const store = new SqlStore(state.storage.sql, (work) => state.storage.transactionSync(work));
+    // shortcut: starts with made-up notes; the sync with the Mac replaces this
+    state.blockConcurrencyWhile(async () => {
+      if (!(await store.list()).length) for (const [path, content] of Object.entries(notes)) await store.create(path, content);
+    });
+    const vault = new Vault(store, ['Career', 'Projects', 'Filler']);
+    const inbox = new Inbox(store, 'Inbox', 'ChatGPT');
+    this.mcp = createMcpHandler(() => createServer(vault, inbox));
+  }
+
   override fetch(request: Request) {
-    return mcp.fetch(request);
+    return this.mcp.fetch(request);
   }
 }
 

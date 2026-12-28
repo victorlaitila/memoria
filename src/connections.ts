@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as z from 'zod';
+import { DiskFiles } from './files.ts';
 import { Vault, type Note } from './vault.ts';
 
 const schema = z.object({
@@ -11,6 +12,9 @@ const schema = z.object({
   used: z.string().optional(),
 });
 type Report = z.infer<typeof schema>;
+
+/** One AI tool, with the paths of the notes it can read. */
+export type Connection = Omit<Report, 'allow'> & { sees: string[] };
 
 const folderOf = (root: string) => join(root, '.memoria/connections');
 const load = async (path: string) => schema.parse(JSON.parse(await readFile(path, 'utf8')));
@@ -44,14 +48,14 @@ export async function report(root: string, access: Pick<Report, 'client' | 'allo
 }
 
 /** Every reported connection, with the notes it can read. */
-export async function connections(root: string, notes: Note[]) {
+export async function connections(root: string, notes: Note[]): Promise<Connection[]> {
   const folder = folderOf(root);
   const names = (await readdir(folder).catch(() => [])).filter((name) => name.endsWith('.json')).sort();
   const found = await Promise.all(
     names.map(async (name) => {
       try {
         const { allow, ...connection } = await load(join(folder, name));
-        const scope = new Vault(root, allow);
+        const scope = new Vault(new DiskFiles(root), allow);
         return [{ ...connection, sees: notes.filter((note) => scope.isAllowed(note.path)).map((note) => note.path) }];
       } catch (error) {
         console.error(`[memoria] ignoring the connection report ${name}:`, error);

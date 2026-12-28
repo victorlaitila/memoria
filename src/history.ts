@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { basename } from 'node:path';
+import { rename, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { ChangeError, type FileChange } from './changes.ts';
 
@@ -11,8 +12,21 @@ const UNDID = 'Undoes: ';
 /** `from` is empty for the user's own edits. */
 export type HistoryItem = { id: string; title: string; date: string; from: string; paths: string[]; undone: boolean };
 
-/** The vault's version history: a local git repository that never leaves the computer. */
-export class History {
+/** What is being saved. `from` is the tool that suggested it, and empty for the user's own edits. */
+export type Entry = { kind: 'approved' | 'edited'; title: string; from: string };
+
+export interface History {
+  /** Writes the notes and records the change, or leaves everything as it was. */
+  save(files: FileChange[], entry: Entry): Promise<void>;
+  /** The latest changes that can be shown and undone. */
+  recent(): Promise<HistoryItem[]>;
+  /** The notes before and after one listed change. */
+  changed(id: string): Promise<{ item: HistoryItem; files: FileChange[] }>;
+  undo(id: string): Promise<void>;
+}
+
+/** The history on the Mac: a local git repository that never leaves the computer. */
+export class GitHistory implements History {
   private readonly root: string;
 
   constructor(root: string) {
@@ -32,26 +46,27 @@ export class History {
   }
 
   /** Saves edits made elsewhere, such as in Obsidian, so an approval contains only what was approved. */
-  async saveOtherEdits() {
+  private async saveOtherEdits() {
     await this.git('add', '--all');
     if (await this.git('status', '--porcelain')) await this.git('commit', '--quiet', '-m', 'Edits made outside Memoria');
   }
 
-  private async commit(paths: string[], ...message: string[]) {
-    await this.git('add', '--', ...paths);
-    await this.git('commit', '--quiet', ...message.flatMap((part) => ['-m', part]), '--', ...paths);
-  }
-
-  saveApproval(title: string, from: string, paths: string[]) {
-    return this.commit(paths, APPROVED + title, `From: ${from}`);
-  }
-
-  saveEdit(name: string, path: string) {
-    return this.commit([path], EDITED + name);
-  }
-
-  async discard(paths: string[]) {
-    await this.git('checkout', '--quiet', 'HEAD', '--', ...paths);
+  async save(files: FileChange[], { kind, title, from }: Entry) {
+    await this.saveOtherEdits();
+    const paths = files.map((file) => file.path);
+    try {
+      for (const { path, after } of files) {
+        const target = join(this.root, path);
+        await writeFile(`${target}.tmp`, after);
+        await rename(`${target}.tmp`, target); // never leaves a half-written note
+      }
+      await this.git('add', '--', ...paths);
+      const message = kind === 'edited' ? ['-m', EDITED + title] : ['-m', APPROVED + title, '-m', `From: ${from}`];
+      await this.git('commit', '--quiet', ...message, '--', ...paths);
+    } catch (error) {
+      await this.git('checkout', '--quiet', 'HEAD', '--', ...paths);
+      throw error;
+    }
   }
 
   async recent(): Promise<HistoryItem[]> {
@@ -73,7 +88,6 @@ export class History {
       }));
   }
 
-  /** The notes before and after one listed change. */
   async changed(id: string): Promise<{ item: HistoryItem; files: FileChange[] }> {
     const item = (await this.recent()).find((entry) => entry.id === id); // only listed changes, so an id can't reach anything else
     if (!item) throw new ChangeError('This change is no longer in the list.');

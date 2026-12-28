@@ -1,5 +1,3 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import * as z from 'zod';
 import { findNotes, findSection, frontmatterLength, HIDDEN, sectionNames, splitSections, type Vault } from './vault.ts';
 
@@ -66,7 +64,7 @@ export async function applyChanges(vault: Vault, changes: Change[], origin: { so
 
     let file = files.get(note.path);
     if (!file) {
-      const before = await readFile(join(vault.root, note.path), 'utf8');
+      const before = await vault.files.read(note.path);
       files.set(note.path, (file = { path: note.path, name: note.name, before, after: before.replaceAll('\r\n', '\n') }));
     }
     if (action === 'add') {

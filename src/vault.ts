@@ -1,6 +1,6 @@
-import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, relative, sep } from 'node:path';
+import { basename } from 'node:path';
 import { parse } from 'yaml';
+import type { Files } from './files.ts';
 
 export type Section = {
   /** Headings from the note's top-level heading down to this one, without the note name. */
@@ -97,12 +97,12 @@ export function parseNote(path: string, raw: string): Note {
 }
 
 export class Vault {
-  readonly root: string;
+  readonly files: Files;
   private readonly allow: string[];
 
   /** `allow` lists folders or notes, relative to the vault. Nothing else can be reached. */
-  constructor(root: string, allow: string[]) {
-    this.root = root;
+  constructor(files: Files, allow: string[]) {
+    this.files = files;
     this.allow = allow.map((entry) => normalise(entry).replace(/^\.\//, '').replace(/\/+$/, ''));
   }
 
@@ -115,24 +115,15 @@ export class Vault {
     return hideLinks(raw, visible);
   }
 
-  private async paths(): Promise<string[]> {
-    const entries = await readdir(this.root, { recursive: true, withFileTypes: true });
-    return entries
-      .filter((e) => e.isFile() && e.name.endsWith('.md')) // isFile() is false for symlinks, so none lead outside
-      .map((e) => relative(this.root, join(e.parentPath, e.name)).split(sep).join('/'))
-      .filter((path) => !path.split('/').some((part) => part.startsWith('.')))
-      .sort();
-  }
-
   /** Every note name in the vault, for checking links. Never show these to a connected tool. */
   async allNames() {
-    return (await this.paths()).map((path) => basename(path, '.md'));
+    return (await this.files.list()).map((path) => basename(path, '.md'));
   }
 
   /** Fails on a mistyped entry instead of silently giving less access than intended. */
   async check(): Promise<number> {
     if (!this.allow.length) throw new Error('Nothing is allowed. Add at least one --allow <folder or note>.');
-    const paths = await this.paths();
+    const paths = await this.files.list();
     for (const entry of this.allow) {
       if (!paths.some((path) => this.isAllowed(path, [entry]))) throw new Error(`--allow "${entry}" matches no notes in the vault.`);
     }
@@ -141,9 +132,9 @@ export class Vault {
 
   // shortcut: rereads every allowed note per call, so edits show at once; cache by mtime when calls get slow
   async notes(): Promise<Note[]> {
-    const allowed = (await this.paths()).filter((path) => this.isAllowed(path));
+    const allowed = (await this.files.list()).filter((path) => this.isAllowed(path));
     const visible = new Set(allowed.map((path) => normalise(basename(path))));
-    return Promise.all(allowed.map(async (path) => parseNote(path, this.redact(await readFile(join(this.root, path), 'utf8'), visible))));
+    return Promise.all(allowed.map(async (path) => parseNote(path, this.redact(await this.files.read(path), visible))));
   }
 }
 
@@ -151,8 +142,8 @@ export class Vault {
 export class WholeVault extends Vault {
   private readonly except: string;
 
-  constructor(root: string, except: string) {
-    super(root, []);
+  constructor(files: Files, except: string) {
+    super(files, []);
     this.except = normalise(except);
   }
 

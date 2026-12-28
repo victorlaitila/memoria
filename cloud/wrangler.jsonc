@@ -6,6 +6,7 @@
   "compatibility_date": "2026-12-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "preview_urls": false,
+  "vars": { "TIME_ZONE": "Europe/Helsinki" },
   "observability": { "enabled": true },
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "durable_objects": { "bindings": [{ "name": "MEMORIA", "class_name": "Memoria" }] },
