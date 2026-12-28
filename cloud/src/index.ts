@@ -147,6 +147,7 @@ export default new OAuthProvider<Env>({
     async fetch(request: Request, env: Env) {
       const { pathname } = new URL(request.url);
       if (pathname === '/' || pathname === '/app') return Response.redirect(`${PUBLIC_URL}/app/`, 302);
+      if (pathname === '/apple-touch-icon.png') return env.ASSETS.fetch(`${PUBLIC_URL}${pathname}`); // phones fetch it without the login
       if (pathname.startsWith('/sync/') && request.method === 'POST') {
         if (!isMac(request)) return Response.json({}, { status: 401 });
         const { status, body } = await env.MEMORIA.getByName(VAULT ?? 'main').sync(pathname.slice('/sync/'.length), await request.text());

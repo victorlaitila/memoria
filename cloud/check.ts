@@ -27,6 +27,7 @@ const ask = (uri: string) => `${server.authorization_endpoint}?${new URLSearchPa
 const sync = (action: string, key?: string, body: object = {}) =>
   fetch(`${base}/sync/${action}`, { method: 'POST', body: JSON.stringify(body), headers: key === undefined ? {} : { Authorization: `Bearer ${key}` } });
 for (const action of ['hashes', 'contents', 'apply']) for (const key of [undefined, '', 'x', 'A'.repeat(43), 'A'.repeat(44)]) assert.equal((await sync(action, key)).status, 401);
+assert.equal((await fetch(`${base}/apple-touch-icon.png`)).headers.get('content-type'), 'image/png');
 if (process.argv[2]) {
   for (const [url, headers] of [ask(redirect), `${base}/app/`, `${base}/app/app.js`, `${base}/app/api/state`].flatMap((url) => [{}, { 'Cf-Access-Jwt-Assertion': 'made-up' }].map((headers) => [url, headers] as const))) {
     const { status, headers: { location } } = await fetch(url, { redirect: 'manual', headers }).then((r) => ({ status: r.status, headers: { location: r.headers.get('location') ?? '' } }));

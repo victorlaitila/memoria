@@ -1,4 +1,4 @@
-// The hosted Memoria. It has made-up notes only, until the real storage is built.
+// The hosted Memoria. Which notes it has depends on the settings; see .dev.vars.example.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "memoria",

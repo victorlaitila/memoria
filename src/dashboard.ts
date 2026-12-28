@@ -52,6 +52,7 @@ try {
     '/markdown.js': ['web/markdown.js', 'text/javascript; charset=utf-8'],
     '/network.js': ['web/network.js', 'text/javascript; charset=utf-8'],
     '/icon.svg': ['web/icon.svg', 'image/svg+xml'],
+    '/apple-touch-icon.png': ['web/apple-touch-icon.png', 'image/png'],
   };
 
   const server = createServer(async (request, response) => {
