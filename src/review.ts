@@ -12,15 +12,16 @@ import { waitingIn } from './suggestions.ts';
 import { frontmatterLength, normalise, sectionNames, type Note, type Vault } from './vault.ts';
 
 export type Preview = { version: string; warnings: string[]; notes: { name: string; path: string; rows: Row[]; metadata: Row[] }[] };
-export type Waiting = { id: string; title: string; from: string; created: string; text: string; note?: string; changes: Change[]; checked?: { place: string; line: string }[]; preview?: Preview; problem?: string };
+export type Waiting = { id: string; title: string; from: string; created: string; text: string; note?: string; changes: Change[]; checked?: { place: string; line: string }[]; review?: string[] | 'failed'; preview?: Preview; problem?: string };
 
 const CONTEXT = 3;
 const checkedSchema = z.array(z.object({ place: z.string(), line: z.string() }));
+const reviewSchema = z.union([z.literal('failed'), z.array(z.string())]);
 
 /** Line-by-line comparison, where unchanged lines far from a change are folded into one gap. */
-export function compare(before: string, after: string): Row[] {
+export function compare(before: string, after: string, context = CONTEXT): Row[] {
   const rows = diff(before, after);
-  const near = (index: number) => rows.slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1).some((row) => row.kind !== 'same');
+  const near = (index: number) => rows.slice(Math.max(0, index - context), index + context + 1).some((row) => row.kind !== 'same');
   return rows.flatMap((row, index) => (near(index) ? [row] : near(index + 1) || (index === rows.length - 1 && rows.length > 1) ? [{ kind: 'gap' as const, text: '' }] : []));
 }
 
@@ -92,6 +93,7 @@ export class Review {
       note: data.for === undefined ? undefined : String(data.for),
       changes: changes?.success ? changes.data : [],
       checked: checkedSchema.optional().catch(undefined).parse(data.checked),
+      review: reviewSchema.optional().catch(undefined).parse(data.review),
       problem,
     };
   }

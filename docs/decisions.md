@@ -2,6 +2,16 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 11. The reviewer is Qwen 3.8 27B, and gives a verdict on every line
+
+*2026-12-29*
+
+- **Decision:** the reviewer gets the changed notes and the related lines, numbered, and has to answer with a verdict for each line. If it skips one, the review doesn't count. It has 25 seconds.
+- **Why this way:** asked only to list problems, the models either skimmed over lines or thought for longer than 25 seconds. With a verdict on every line and thinking switched off, an answer takes 1 to 3 seconds, and a skipped line is noticed.
+- **Why this model:** of four at Cloudflare, tested with 9 known mistakes and 5 good changes, it missed 2 and gave no false alarms. GPT-OSS 120B missed 3 with 2 false alarms and took 8 seconds, Gemma 4 26B missed 3 with 4, and GLM 4.7 Flash missed 7 with 2.
+- **Lost facts are not its job:** no model noticed a lost link or number. An exact comparison can, so that belongs to the fixed checks. After that, it found all 12 mistakes in a larger set (`npm run eval:review`).
+- **Limits:** it can be wrong, so it only warns. The free amount is 10,000 neurons a day. When it is used up, suggestions are saved as not checked until midnight UTC, and nothing is billed.
+
 ## 10. AI tools have to answer for related lines before a suggestion is saved
 
 *2026-12-29*
@@ -14,7 +24,7 @@ The important choices behind Memoria, newest first. Each says what was decided, 
 
 ## 9. The connected AI writes, a separate AI reviews
 
-*2026-12-29. The reviewer is not built yet.*
+*2026-12-29. Decision 11 has the details of the reviewer.*
 
 - **Decision:** ChatGPT or Claude writes the suggestion. A model at Cloudflare reviews it before it reaches the inbox, and the tool gets one chance to fix what the reviewer finds. The reviewer only points out problems and never changes anything. If it fails or is slow, the suggestion is saved as not reviewed.
 - **Why:** the tool in the conversation knows what the user meant and can ask. A separate reviewer doesn't repeat the writer's mistakes as easily. Cloudflare already stores the notes, and its free amount is enough for this.

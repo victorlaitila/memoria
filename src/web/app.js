@@ -302,6 +302,10 @@ function suggestion(item) {
     el('p', { className: 'said' }, inline(item.text, noteAddress, true)),
     problem && el('p', { className: 'notice problem' }, problem),
     draft?.editing ? editor(item, draft) : [preview?.notes.map(sheet), preview?.warnings.map((text) => el('p', { className: 'notice' }, text)),
+      // After an edit by the user, the review is about an older version.
+      !draft?.preview && (item.review === 'failed' ? el('p', { className: 'quiet' }, 'The second AI could not check this.')
+        : item.review?.length === 0 ? el('p', { className: 'quiet' }, 'A second AI found no problems.')
+        : item.review?.map((text) => el('p', { className: 'notice' }, 'Second AI: ', inline(text, noteAddress, true)))),
       item.checked?.length > 0 && el('details', { className: 'quiet' }, el('summary', {}, `${item.from} checked ${plural(item.checked.length, 'related line')} that ${item.checked.length === 1 ? 'stays' : 'stay'} the same`),
         item.checked.map(({ place, line }) => el('div', { className: 'line' }, el('div', {}, place, el('div', { className: 'quiet' }, inline(line.replace(/^\s*[-*+]\s+/, ''), noteAddress, true)))))),
       el('div', { className: 'actions' }, buttons)]);

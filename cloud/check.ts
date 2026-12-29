@@ -116,6 +116,16 @@ for (const [name, args, expected] of tools) {
   }
   console.log(`${name}: works, ${times.join(' ')} ms including the network`);
 }
+// A change with a made-up detail, so the second AI has something to find. It has to say so once, and then let it through.
+const madeUp = { title: 'Rain', content: '"The robot now has a rain sensor."', changes: [{ action: 'add', note: 'Plant Watering Robot', section: 'Next steps', text: 'Has a rain sensor, bought in Oslo for the anniversary in 2019.' }], stillRight: [] as string[] };
+let held = 0;
+for (let tries = 0; ; tries++) {
+  assert.ok(tries < 6);
+  const { text, ms } = await call('tools/call', { name: 'suggest', arguments: madeUp });
+  if (text.includes('A second AI')) held++, console.log(`second AI: found the made-up detail in ${ms} ms`);
+  if (text.includes('Saved the suggestion')) break;
+  madeUp.stillRight.push(...[...text.matchAll(/\[(\w{6})\] |put (r\w{6}) /g)].map((match) => match[1] ?? match[2]!));
+}
 // The dashboard, with the suggestion that was just made.
 const app = async (path: string, body?: object, headers: object = {}) => {
   const response = await fetch(`${base}/app/${path}`, body ? { method: 'POST', body: JSON.stringify(body), headers: { ...login, 'Content-Type': 'application/json', Origin: base, ...headers } } : { headers: login });
@@ -131,7 +141,12 @@ const change = { action: 'add', note: 'Plant Watering Robot', section: 'Next ste
 assert.equal((await app('api/undo', { id: 'x' }, { Origin: 'https://evil.example' })).status, 403);
 assert.equal((await app('api/undo', { id: 'x' }, { 'Content-Type': 'text/plain' })).status, 403);
 const state = async () => JSON.parse((await app('api/state')).text);
-const { waiting, connections } = await state();
+const { waiting: all, connections } = await state();
+const { review } = all.find((item: { title: string }) => item.title === 'Rain');
+// Without an answer, for example when the day's free amount is used up, the suggestion must still get here.
+if (review === 'failed') console.log('second AI: NOT CHECKED, it gave no answer');
+else assert.ok(held === 1 && /Oslo/.test(review.join()), `${held} ${review}`);
+const waiting = all.filter((item: { title: string }) => item.title !== 'Rain');
 assert.ok(connections[0].used && connections[0].sees.length === 54, JSON.stringify(connections));
 assert.deepEqual(connections.map((connection: { client: string }) => connection.client), ['Check']);
 assert.equal(waiting.at(-1).from, 'Check');

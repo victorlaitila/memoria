@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema } from './changes.ts';
 import { findRelated, type Related } from './related.ts';
+import { reviewSuggestion, type Ask } from './reviewer.ts';
 import { search } from './search.ts';
 import type { Inbox } from './suggestions.ts';
 import { findNotes, HIDDEN, readSection, sectionNames, type Note, type Vault } from './vault.ts';
@@ -67,10 +69,20 @@ Go through each line. Would it be wrong, outdated or misleading if the suggestio
 - If it is still right, or about something else, put its code in stillRight.
 ${hasChanges ? '' : 'If the news belongs in one of these places, give the exact changes.\n'}Then send the whole suggestion again, with every change.`;
 
+/** Sent back by the tool, so a suggestion is held back for its review only once. */
+const reviewCode = (title: string) => `r${createHash('sha256').update(title).digest('hex').slice(0, 6)}`;
+const askToFix = (problems: string[], code: string) => `Not saved yet. A second AI compared the changes with the notes and may have found problems:
+
+${problems.map((problem) => `- ${problem}`).join('\n')}
+
+It hasn't seen your conversation, so it can be wrong. Correct what it is right about, and leave the rest. The user will see anything that remains.
+Then send the whole suggestion again with the same title and every change, and put ${code} and the earlier codes in stillRight.`;
+
 export const toolNames = (canSuggest: boolean) => ['overview', 'search', 'read', ...(canSuggest ? ['suggest'] : [])];
 
-export function createServer(vault: Vault, inbox?: Inbox) {
-  const server = new McpServer({ name: 'memoria', version: '0.8.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
+/** With `ask`, a second AI checks each suggested change. */
+export function createServer(vault: Vault, inbox?: Inbox, ask?: Ask) {
+  const server = new McpServer({ name: 'memoria', version: '0.9.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
 
   server.registerTool(
     'overview',
@@ -154,7 +166,10 @@ export function createServer(vault: Vault, inbox?: Inbox) {
           const related = await findRelated(vault, suggestion, files);
           const open = related.filter(({ id }) => !stillRight.includes(id));
           if (open.length) return reply(askAbout(open, Boolean(suggestion.changes)));
-          return reply(`Saved the suggestion "${await inbox.add({ ...suggestion, checked: related.map(({ place, line }) => ({ place, line })) })}". Tell the user it is waiting for their approval and is not in their notes yet.`);
+          const review = ask && files.length ? ((await reviewSuggestion(ask, vault, suggestion, files, related)) ?? 'failed') : undefined;
+          const code = reviewCode(suggestion.title);
+          if (Array.isArray(review) && review.length && !stillRight.includes(code)) return reply(askToFix(review, code));
+          return reply(`Saved the suggestion "${await inbox.add({ ...suggestion, checked: related.map(({ place, line }) => ({ place, line })), review })}". Tell the user it is waiting for their approval and is not in their notes yet.`);
         } catch (error) {
           if (error instanceof ChangeError) return failure(`Nothing was saved. ${error.message} Fix it and try again, or send the suggestion without changes.`);
           console.error('[memoria] could not save a suggestion:', error);

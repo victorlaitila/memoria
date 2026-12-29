@@ -45,6 +45,7 @@ sequenceDiagram
   actor User
   participant AI as ChatGPT
   participant M as Memoria
+  participant R as Second AI at Cloudflare
   participant D as Dashboard
   User->>AI: "Remember that…"
   AI->>M: search and read
@@ -52,6 +53,9 @@ sequenceDiagram
   AI->>M: suggest, with an exact change if possible
   M-->>AI: not saved yet, these lines could now be wrong
   AI->>M: suggest again, with those corrected or confirmed
+  M->>R: does anything look wrong?
+  R-->>M: a verdict on every line
+  M-->>AI: if there are problems, one chance to fix them
   M->>M: save to the inbox
   D-->>User: the note with the change marked
   User->>D: approve, edit or reject
@@ -62,6 +66,7 @@ sequenceDiagram
 - If the note changed after the user saw it, nothing is saved and the new result is shown first.
 - If the AI couldn't say exactly where the text belongs, the user chooses the note and section.
 - Finding those lines is a word search (`src/related.ts`). Judging them is up to the AI, which knows the conversation.
+- The second AI (`src/reviewer.ts`) looks for outdated lines, contradictions and made-up details. It runs only in the online version, sees the changed notes and the related lines without the names of hidden notes, and can't change anything. If it doesn't answer, the suggestion is saved and marked as not checked.
 - Suggestions are never searchable, so unreviewed text can't come back as if it were a fact.
 
 ## Sync
@@ -95,7 +100,7 @@ Both sides check right before writing that the note is still the version that wa
 Known limits:
 
 - Notes that an AI tool reads are sent to its provider.
-- The online notes are not end-to-end encrypted, so Cloudflare could technically read them. Search needs readable text.
+- The online notes are not end-to-end encrypted, so Cloudflare could technically read them. Search needs readable text. The second AI also runs at Cloudflare, and gets the notes that a suggestion changes.
 - A chat can be misled by something it has read. It can then make bad suggestions, which is why the user approves each one, and why the approval shows where links really lead.
 - The sync key and the owner's Cloudflare account each open everything. Someone who got in could also change notes that AI tools on the Mac read later.
 - A connection ends when it hasn't been used for 30 days.

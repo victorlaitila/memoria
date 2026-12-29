@@ -10,11 +10,12 @@ import { SqlStore, type Sql } from '../../src/sql-store.ts';
 import { Inbox } from '../../src/suggestions.ts';
 import { answerSync } from '../../src/sync.ts';
 import { Vault, WholeVault } from '../../src/vault.ts';
+import { answerOf, type Ai } from './ai.ts';
 import notes from './notes.json';
 
 type Storage = { sql: Sql; kv: { get<T>(key: string): T | undefined; put(key: string, value: unknown): void }; transactionSync<T>(work: () => T): T };
 type DurableObjectState = { storage: Storage; blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T> };
-type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): Pick<Memoria, 'fetch' | 'dashboard' | 'sync'> }; ASSETS: { fetch(url: string): Promise<Response> } };
+type Env = { AI: Ai; OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): Pick<Memoria, 'fetch' | 'dashboard' | 'sync'> }; ASSETS: { fetch(url: string): Promise<Response> } };
 const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as Record<'PUBLIC_URL' | 'TEAM_DOMAIN' | 'POLICY_AUD' | 'OWNER_EMAIL', string>;
 const isLocal = PUBLIC_URL.startsWith('http://localhost:');
 /** The AI tools that can connect, by the website that receives the access. Nobody else gets as far as the question to the owner. */
@@ -32,6 +33,9 @@ for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD
  * VAULT is the name of the real notes, which come from the Mac. Without it, there are only made-up notes.
  */
 const { VAULT, INBOX = 'Inbox', SCOPE = 'Career,Projects,Filler' } = env as unknown as { VAULT?: string; INBOX?: string; SCOPE?: string };
+
+/** Checks suggestions. The best of four in eval-review.ts. */
+const REVIEWER = '@cf/qwen/qwen3.8-27b';
 
 /** Keeps the notes and works with them. A Worker on the free plan gets 10 ms per request, which is too little for this. */
 export class Memoria extends DurableObject {
@@ -57,7 +61,7 @@ export class Memoria extends DurableObject {
         return seen ? [{ client, tools: toolNames(true), ...seen, sees }] : [];
       });
     });
-    this.mcp = Object.fromEntries(Object.values(CLIENTS).map((client) => [client, createMcpHandler(() => createServer(vault, new Inbox(store, INBOX, client)))]));
+    this.mcp = Object.fromEntries(Object.values(CLIENTS).map((client) => [client, createMcpHandler(() => createServer(vault, new Inbox(store, INBOX, client), async (system, question) => (await answerOf(bindings.AI, REVIEWER, system, question)).text))]));
   }
 
   /** Requests from AI tools, which can only read and suggest. */
