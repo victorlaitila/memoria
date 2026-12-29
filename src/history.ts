@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { ChangeError, type FileChange } from './changes.ts';
 import { DiskFiles } from './files.ts';
 
-const run = promisify(execFile);
+const execute = promisify(execFile);
 const APPROVED = 'Approved: ';
 const EDITED = 'Edited: ';
 const UNDID = 'Undoes: ';
@@ -33,7 +33,16 @@ export class GitHistory implements History {
     this.root = root;
   }
 
-  private async git(...args: string[]) {
+  private git(...args: string[]) {
+    return this.run(args, { GIT_LITERAL_PATHSPECS: '1' }); // a note called "*" means only that note
+  }
+
+  /** Works on every note, and leaves other files alone. */
+  private gitForNotes(...args: string[]) {
+    return this.run([...args, '--', '*.md'], {});
+  }
+
+  private async run(args: string[], env: Record<string, string>) {
     // Fixed settings, so the user's own git hooks, signing and identity don't get involved.
     const settings = [
       'user.name=Memoria',
@@ -43,10 +52,10 @@ export class GitHistory implements History {
       'core.quotePath=false',
       'core.autocrlf=false',
     ];
-    const { stdout } = await run('git', [...settings.flatMap((s) => ['-c', s]), ...args], {
+    const { stdout } = await execute('git', [...settings.flatMap((s) => ['-c', s]), ...args], {
       cwd: this.root,
       maxBuffer: 20_000_000,
-      env: { ...process.env, GIT_LITERAL_PATHSPECS: '1' }, // a note called "*" means only that note
+      env: { ...process.env, ...env },
     });
     return stdout;
   }
@@ -57,10 +66,14 @@ export class GitHistory implements History {
       throw new Error('The vault has no version history of its own. Run "git init" in the vault folder first.');
   }
 
-  /** Saves edits made elsewhere, such as in Obsidian, so an approval contains only what was approved. */
+  /**
+   * Saves notes edited elsewhere, such as in Obsidian, so an approval contains only what was approved. Other files stay
+   * out, because the history would keep a private attachment even after it is deleted.
+   */
   async saveOtherEdits(message = 'Edits made outside Memoria') {
-    await this.git('add', '--all');
-    if (await this.git('status', '--porcelain')) await this.git('commit', '--quiet', '-m', message);
+    if (!(await this.gitForNotes('status', '--porcelain', '--untracked-files=all'))) return;
+    await this.gitForNotes('add', '--all');
+    await this.gitForNotes('commit', '--quiet', '-m', message);
   }
 
   async save(files: FileChange[], { kind, title, from }: Entry) {
@@ -135,6 +148,7 @@ export class GitHistory implements History {
     const item = (await this.recent()).find((entry) => entry.id === id && !entry.undone);
     if (!item) throw new ChangeError('That change can no longer be undone here.');
     await this.saveOtherEdits();
+    await this.git('reset', '--quiet'); // other files that the user has staged must not be part of the undo
     try {
       await this.git('revert', '--no-commit', id);
     } catch {

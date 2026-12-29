@@ -41,7 +41,7 @@ For apps with an `mcp.json` file:
 
 ## Dashboard
 
-The vault needs its own git repository, because every approval and edit is saved as a version. The ignore line keeps rejected suggestions out of the history.
+The vault needs its own git repository, because every approval and edit is saved as a version. Only notes (`.md` files) are saved, so attachments need a backup of their own. The ignore line keeps rejected suggestions out of the history.
 
 ```bash
 cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore

@@ -2,6 +2,15 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 15. Only notes are saved in the history
+
+*2026-12-29*
+
+- **Decision:** before an approval or a sync, Memoria saves edits made elsewhere, but only in `.md` files. It used to save every file in the vault.
+- **Why:** git keeps what it has saved. A private attachment that was in the folder for a moment would stay in the history after it was deleted, and go along if the vault was ever pushed or shared.
+- **Cost:** Memoria keeps no old versions of attachments or settings. The user can still save those with git.
+- **Limit:** files that were saved before this change stay in the history.
+
 ## 14. Links to hidden notes are locked
 
 *2026-12-29, after a security review before publishing*

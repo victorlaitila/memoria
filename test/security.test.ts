@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -134,6 +134,35 @@ test('a very large difference is compared without filling the memory', () => {
 test('the sync key is not sent over an open connection', () => {
   assert.throws(() => new OnlineRemote('http://example.com', 'key'), /https/);
   assert.ok(new OnlineRemote('https://example.com', 'key') && new OnlineRemote('http://localhost:4760', 'key'));
+});
+
+test('only notes are saved in the history, and other files are never touched', async () => {
+  const root = await folder();
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  git('init', '--quiet');
+  const history = new GitHistory(root);
+  await history.saveOtherEdits(); // nothing there yet
+  await mkdir(join(root, 'Files'));
+  await writeFile(join(root, 'Files/passport.pdf'), 'scan');
+  await history.saveOtherEdits(); // no notes yet
+  await writeFile(join(root, 'Files/Old.md'), 'Edited in Obsidian.\n');
+  await writeFile(join(root, 'staged.pdf'), 'scan');
+  git('add', 'staged.pdf');
+
+  const save = (before: string, after: string) =>
+    history.save([{ path: 'New.md', name: 'New', before, after }], { kind: 'approved', title: 'x', from: 'x' });
+  await save('', 'One.\n');
+  await save('One.\n', 'Two.\n');
+  const [second, first] = await history.recent();
+  await assert.rejects(history.undo(first!.id), /changed since then/);
+  await history.undo(second!.id);
+  await rm(join(root, 'Files/Old.md'));
+  await history.saveOtherEdits();
+
+  const saved = git('log', '--name-only', '--format=').split('\n').filter(Boolean);
+  assert.deepEqual([...new Set(saved)].sort(), ['Files/Old.md', 'New.md']);
+  assert.equal(git('ls-files').trim(), 'New.md');
+  assert.ok(existsSync(join(root, 'Files/passport.pdf')) && existsSync(join(root, 'staged.pdf')));
 });
 
 test('nothing is written outside the vault through a linked folder', async () => {
