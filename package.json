@@ -1,6 +1,6 @@
 {
   "name": "memoria",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A local MCP server that gives AI tools limited access to a Markdown knowledge vault",
   "private": true,
   "type": "module",

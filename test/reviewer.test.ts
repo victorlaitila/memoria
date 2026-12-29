@@ -15,7 +15,7 @@ const okTo = (question: string) => [...question.matchAll(/^(\d+) [=+] /gm)].map(
 /** Sends a suggestion, answers every request for codes, and returns the replies and what was saved. */
 async function suggest(ask: Ask, suggestion: object = { changes }) {
   const store = sqlStore();
-  await store.create('A/Tea.md', '# Tea\n\nDrinks black tea.\n\nBuys tea with [[Secret Friend]].\n\nTea cupboard: only black tea.');
+  await store.create('A/Tea.md', '# Tea\n\nDrinks black tea.\n\nBuys 3 teas with [[Secret Friend]].\n\nTea cupboard: only black tea.');
   await store.create('B/Secret Friend.md', 'Hidden.');
   const [mine, theirs] = InMemoryTransport.createLinkedPair();
   await createServer(new Vault(store, ['A']), new Inbox(store, 'Inbox', 'Test'), ask).connect(theirs);
@@ -63,11 +63,30 @@ test('without a full answer, the suggestion is saved as not reviewed', async () 
 test('the reviewer sees the change, but no names of hidden notes', async () => {
   let seen = '';
   await suggest(async (_, question) => { seen = question; return ''; });
-  assert.match(seen, /- Drinks black tea\.\n1 \+ Drinks green tea\.\n2 = Buys tea with \[hidden note\]\./);
+  assert.match(seen, /- Drinks black tea\.\n1 \+ Drinks green tea\.\n2 = Buys 3 teas with \[hidden note\]\./);
   assert.doesNotMatch(seen, /Secret/);
 });
 
 test('a suggestion without an exact change is not reviewed', async () => {
   const { saved } = await suggest(async () => assert.fail('asked'), { title: 'Piano', content: 'Plays the piano.' });
   assert.equal(saved[0].review, undefined);
+});
+
+test('private details are refused before anything is saved or sent to the second AI', async () => {
+  const { replies, saved } = await suggest(async () => assert.fail('asked'), { content: 'My password is hunter22.' });
+  assert.match(replies[0]!, /^Nothing was saved\. .*password/);
+  assert.doesNotMatch(replies[0]!, /hunter22/);
+  assert.deepEqual(saved, []);
+});
+
+test('a link to a hidden note gets the same answer as one to a note that does not exist', async () => {
+  const answer = async (name: string) => (await suggest(async () => '', { changes: [{ ...changes[0], text: `Drinks green tea with [[${name}]].` }] })).replies[0]!;
+  assert.match(await answer('Nobody'), /Links to "Nobody", which doesn't exist yet/);
+  assert.match(await answer('Secret Friend'), /Links to "Secret Friend", which doesn't exist yet/);
+});
+
+test('a lost number is shown without the names of hidden notes', async () => {
+  const { replies } = await suggest(async () => '', { changes: [{ action: 'replace', note: 'Tea', replaces: 'Buys 3 teas', text: 'Buys teas' }] });
+  assert.match(replies[0]!, /"3" is no longer in the notes that change\. It was in: Buys 3 teas with \[hidden note\]/);
+  assert.doesNotMatch(replies.join(), /Secret/);
 });

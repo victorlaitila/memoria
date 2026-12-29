@@ -2,6 +2,15 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 12. Exact checks for what an AI doesn't notice
+
+*2026-12-29*
+
+- **Decision:** plain code looks for lost links and numbers, links to missing notes, amounts of money, and secrets such as card numbers and passwords. The AI tool can confirm the first three. Secrets are always refused, before the inbox or the second AI sees them.
+- **Why:** no model in the reviewer test noticed a lost link or number, and exact rules cost nothing. In 12 earlier sets of changes to real notes, there were no false alarms.
+- **Privacy:** the answers use only what the tool can see. A link to a hidden note gets the same answer as one to a note that doesn't exist.
+- **Limits:** numbers written as words are not checked, and neither are facts without a number or link. Secrets are recognised by their form, so an unusual one can get through. Medical details have no fixed form, so only the instructions to the AI cover them.
+
 ## 11. The reviewer is Qwen 3.8 27B, and gives a verdict on every line
 
 *2026-12-29*

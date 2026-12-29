@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema } from './changes.ts';
+import { addedIn, findBroken, findLost, findMoney, findSecrets, type Point } from './checks.ts';
 import { findRelated, type Related } from './related.ts';
 import { reviewSuggestion, type Ask } from './reviewer.ts';
 import { search } from './search.ts';
@@ -60,14 +61,23 @@ function describeOverview(notes: Note[]) {
     .join('\n\n');
 }
 
-const askAbout = (lines: Related[], hasChanges: boolean) => `Not saved yet. These lines mention the same things or are next to the change. They would stay as they are:
+const askAbout = (points: Point[], lines: Related[], hasChanges: boolean) => ['Not saved yet.', points.length && askAboutPoints(points), lines.length && askAboutLines(lines, hasChanges), 'Then send the whole suggestion again, with every change.'].filter(Boolean).join('\n\n');
+
+const askAboutPoints = (points: Point[]) => `Check these first:
+
+${points.map(({ id, text }) => `[${id}] ${text}`).join('\n')}
+
+- Something that is still true must stay: put it back. If the news made it wrong, put its code in stillRight.
+- A link must have the exact name of an existing note. Keep a new name only if the user wants that note, with its code in stillRight.
+- Leave out amounts of money, also from content. Only a rough goal can stay, with its code in stillRight.`;
+
+const askAboutLines = (lines: Related[], hasChanges: boolean) => `These lines mention the same things or are next to the change. They would stay as they are:
 
 ${lines.map(({ id, place, line }) => `[${id}] ${place}\n${line}`).join('\n\n')}
 
 Go through each line. Would it be wrong, outdated or misleading if the suggestion is approved?
 - If so, add a change that corrects it. If the news doesn't settle it, leave the line, put its code in stillRight and mention the open point in content. Don't hold back the rest to ask.
-- If it is still right, or about something else, put its code in stillRight.
-${hasChanges ? '' : 'If the news belongs in one of these places, give the exact changes.\n'}Then send the whole suggestion again, with every change.`;
+- If it is still right, or about something else, put its code in stillRight.${hasChanges ? '' : '\nIf the news belongs in one of these places, give the exact changes.'}`;
 
 /** Sent back by the tool, so a suggestion is held back for its review only once. */
 const reviewCode = (title: string) => `r${createHash('sha256').update(title).digest('hex').slice(0, 6)}`;
@@ -82,7 +92,7 @@ export const toolNames = (canSuggest: boolean) => ['overview', 'search', 'read',
 
 /** With `ask`, a second AI checks each suggested change. */
 export function createServer(vault: Vault, inbox?: Inbox, ask?: Ask) {
-  const server = new McpServer({ name: 'memoria', version: '0.9.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
+  const server = new McpServer({ name: 'memoria', version: '0.10.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
 
   server.registerTool(
     'overview',
@@ -161,11 +171,21 @@ export function createServer(vault: Vault, inbox?: Inbox, ask?: Ask) {
       },
       async ({ stillRight = [], ...suggestion }) => {
         try {
+          // Before anything else, so these don't reach the inbox or the second AI.
+          const secrets = findSecrets(JSON.stringify(suggestion));
+          if (secrets.length) return failure(`Nothing was saved. This looks like it has ${secrets.join(' and ')}, which must never be stored. Leave it out everywhere, also from content, and tell the user.`);
           // Checked now, so the tool that wrote the change can still fix it.
           const files = suggestion.changes ? await applyChanges(vault, suggestion.changes, { source: 'check', date: '2000-01-01' }) : [];
           const related = await findRelated(vault, suggestion, files);
           const open = related.filter(({ id }) => !stillRight.includes(id));
-          if (open.length) return reply(askAbout(open, Boolean(suggestion.changes)));
+          // Only what the tool may see, or the answer could tell the names of hidden notes.
+          const notes = await vault.notes();
+          const after = await vault.notes(new Map(files.map((file) => [file.path, file.after])));
+          const body = (all: Note[], path: string) => all.find((note) => note.path === path)!.body;
+          const visible = files.map((file) => ({ ...file, before: body(notes, file.path), after: body(after, file.path) }));
+          const written = (suggestion.changes ?? []).map((change) => change.text).join('\n');
+          const points = [...findLost(visible), ...findBroken(written, visible.map(({ before }) => before).join('\n'), notes.map((note) => note.name)), ...findMoney(`${suggestion.title}\n${suggestion.content}\n${addedIn(visible)}`)].filter(({ id }) => !stillRight.includes(id));
+          if (points.length || open.length) return reply(askAbout(points, open, Boolean(suggestion.changes)));
           const review = ask && files.length ? ((await reviewSuggestion(ask, vault, suggestion, files, related)) ?? 'failed') : undefined;
           const code = reviewCode(suggestion.title);
           if (Array.isArray(review) && review.length && !stillRight.includes(code)) return reply(askToFix(review, code));

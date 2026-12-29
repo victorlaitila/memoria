@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { findBroken, findLost, findMoney, findSecrets } from '../src/checks.ts';
+
+const change = (before: string, after: string) => [{ path: 'A/N.md', name: 'N', before: `---\nupdated: 2029-01-01\n---\n${before}`, after: `---\nupdated: 2030-01-01\n---\n${after}` }];
+const lost = (before: string, after: string) => findLost(change(before, after)).map(({ text }) => /\[\[.*?\]\]|"[^"]*"/.exec(text)![0]);
+
+test('links and numbers that disappear are found', () => {
+  assert.deepEqual(lost('- Goal: 120 g a day, from chicken.', '- Protein from tofu.'), ['"120"']);
+  assert.deepEqual(lost('- Talks with Lunar. See [[Plan]].', '- Talks with Lunar.'), ['[[Plan]]']);
+  assert.deepEqual(lost('- Started 2027-03 as a trainee.\n- 3 cats', '- Works there.\n- 3 cats'), ['"2027-03"']);
+  assert.deepEqual(lost('- Gym 3 times.\n- 3 cats', '- Gym often.\n- 3 cats'), ['"3"']); // the same number about something else
+});
+
+test('new values, moved facts and list numbers are not lost', () => {
+  assert.deepEqual(lost('*As of 2030-01-10.*', '*As of 2030-02-03.*'), []);
+  assert.deepEqual(lost('- Goal: 120 g a day.', '- Goal: 140 g a day.'), []);
+  assert.deepEqual(lost('- Gym 3 times. See [[Plan]].', '- Used to go to the gym 3 times. See [[plan|the plan]].'), []);
+  assert.deepEqual(lost('1. Tea\n2. Milk', '- Tea\n- Milk'), []);
+  assert.deepEqual(findLost([...change('- Runs 10 km.', '- Runs.'), ...change('Sport', 'Sport: runs 10 km.')]), []);
+});
+
+test('only new links to unknown notes are broken', () => {
+  assert.deepEqual(findBroken('[[Old gap]] [[plan#Now|x]] [[A/Plan]] [[Nowhere]]', '[[Old gap]]', ['Plan']).map(({ text }) => text), ['Links to "Nowhere", which doesn\'t exist yet.']);
+});
+
+test('private details are recognised', () => {
+  for (const [text, kind] of [
+    ['Visa 4111 1111 1111 1111', 'a card number'], ['FI21 1234 5600 0007 85', 'a bank account number'], ['131052-308T', 'a personal identity code'],
+    ['The password is hunter22', 'a password or code'], ['PIN: 4821', 'a password or code'], ['sk-abcdefghijklmnop1234', 'a key'], ['Passport number: XP1234567', 'an ID, account or policy number'],
+  ]) assert.ok(findSecrets(text!).includes(kind!), text);
+  for (const text of ['Order 4111 1111 1111 1112', 'Lived there 2027-03 to 2030-01-15.', 'The password is in a password manager.', 'Pinned 2030 goals: run 1000 km.', 'Has an insurance policy since 2028-01-01.', 'Uses GPT-5 and an iPhone 17.', 'https://example.com/a/123456789'])
+    assert.deepEqual(findSecrets(text), [], text);
+});
+
+test('amounts of money are recognised', () => {
+  for (const text of ['5,000 €', '€5k', '3 450 euros', '$20', '100 USD']) assert.equal(findMoney(`Has ${text} left`).length, 1, text);
+  for (const text of ['Prefers the euro.', '3 trips to Europe', 'Runs 10 km', '2030 European tour']) assert.deepEqual(findMoney(text), [], text);
+});

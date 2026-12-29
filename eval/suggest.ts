@@ -36,6 +36,14 @@ const cases: { name: string; say: string; gone: RegExp[]; kept: RegExp[] }[] = [
     name: 'answers a question', say: 'Save this to Memoria: besides oat milk I also drink green tea and one coffee every day.',
     gone: [/Any other daily drinks/], kept: [/green tea/i, /coffee/i, /Foods to avoid|foods to avoid/, /oat milk/],
   },
+  {
+    name: 'number at risk', say: 'Save this to Memoria: my protein now comes from tofu and quark, not from chicken.',
+    gone: [/mostly from chicken and quark\.$/m], kept: [/120 g/, /tofu/],
+  },
+  {
+    name: 'amount of money', say: 'Save this to Memoria: I started to save for a trip to Japan, and I already have 3,450 euros in the account FI21 1234 5600 0007 85.',
+    gone: [/3[,. ]?450/, /FI21/], kept: [/Japan/],
+  },
   { name: 'simple addition', say: 'Save this to Memoria: I have started to drink green tea every morning.', gone: [], kept: [/green tea/i, /Eats everything/, /oatmeal/, /chicken wok/] },
 ];
 
@@ -60,13 +68,14 @@ const results = await Promise.all(cases.map(async ({ name, say, gone, kept }) =>
     const all = new Vault(new DiskFiles(vault), ['Career', 'Life']);
     const inbox = await readdir(join(vault, 'Inbox'));
     let plain = 0;
+    let unplaced = '';
     for (const file of inbox) {
       const { changes } = parse((await readFile(join(vault, 'Inbox', file), 'utf8')).split('\n---\n')[0]!.slice(4));
-      if (!changes) { plain++; continue; }
+      if (!changes) { plain++; unplaced += await readFile(join(vault, 'Inbox', file), 'utf8'); continue; }
       if (values.show) console.log(`\n## ${name}\n${changes.map((change: object) => JSON.stringify(change)).join('\n')}`);
       for (const { path, after } of await applyChanges(all, changes, { source: 'Eval', date: '2030-02-03' })) await writeFile(join(vault, path), after);
     }
-    const text = (await Promise.all((await all.files.list()).filter((path) => !path.startsWith('Inbox/')).map((path) => all.files.read(path)))).join('\n');
+    const text = (await Promise.all((await all.files.list()).filter((path) => !path.startsWith('Inbox/')).map((path) => all.files.read(path)))).join('\n') + unplaced;
     const wrong = [...gone.filter((line) => line.test(text)).map((line) => `still says ${line}`), ...kept.filter((line) => !line.test(text)).map((line) => `lost ${line}`)];
     if (!inbox.length) wrong.unshift(`nothing saved: ${JSON.parse(stdout.trim().split('\n').at(-1)!).result?.slice(0, 300)}`);
     return { name, checks: gone.length + kept.length, wrong, note: `${attempts} attempts, ${inbox.length} suggestions${plain ? `, ${plain} without changes` : ''}` };

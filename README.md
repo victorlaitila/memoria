@@ -55,7 +55,7 @@ node src/index.ts --vault /path/to/vault --allow Career --suggest Inbox --client
 
 Each suggestion becomes a new file, marked as unverified, with the text quoted. The server never overwrites or deletes anything, and stops at 50 waiting suggestions. The folder can't be one that is also allowed for reading, so unreviewed suggestions never show up in answers.
 
-A suggestion can include exact changes: text to add to a section, or text to replace. They are checked first, so a chat gets an error if the section doesn't exist or the text doesn't match. Memoria also looks for other lines that the change could make wrong. The chat has to correct each one or confirm that it is still right before the suggestion is saved. In the online version, a second AI at Cloudflare then checks the result, and the approval screen shows what it found.
+A suggestion can include exact changes: text to add to a section, or text to replace. They are checked first, so a chat gets an error if the section doesn't exist or the text doesn't match. Memoria also looks for other lines that the change could make wrong. The chat has to correct each one or confirm that it is still right before the suggestion is saved. The same goes for links and numbers that would disappear, links to notes that don't exist, and amounts of money. Anything that looks like a password or a card, account, ID or policy number is refused. In the online version, a second AI at Cloudflare then checks the result, and the approval screen shows what it found.
 
 ### Review suggestions
 

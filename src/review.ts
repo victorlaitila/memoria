@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema, type Change, type FileChange } from './changes.ts';
+import { addedIn, findBroken, findLost, findMoney, findSecrets, linksIn as links } from './checks.ts';
 import type { Connection } from './connections.ts';
 import { localDate } from './dates.ts';
 import { diff, type Row } from './diff.ts';
@@ -30,7 +31,6 @@ const parts = (content: string) => {
   const length = frontmatterLength(text);
   return { meta: text.slice(0, length), body: text.slice(length) };
 };
-const links = (text: string) => [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]!.trim());
 const changedOnly = (rows: Row[]) => rows.filter((row) => row.kind === 'add' || row.kind === 'remove');
 
 const fingerprint = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -109,11 +109,13 @@ export class Review {
   /** `isChecked` means that the AI tool already went through the related lines. */
   private async describe(files: FileChange[], isChecked: boolean): Promise<Preview> {
     const notes = await this.vault.notes();
-    const known = new Set((await this.vault.allNames()).map(normalise));
-    const warnings: string[] = [];
-    for (const { name, before, after } of files) {
-      const old = new Set(links(before));
-      for (const link of new Set(links(after))) if (!old.has(link) && !known.has(normalise(link))) warnings.push(`Links to "${link}", which doesn't exist yet.`);
+    const added = addedIn(files);
+    const names = await this.vault.allNames();
+    const warnings = [
+      ...findSecrets(added).map((kind) => `This looks like ${kind}. Don't approve it unless that is wrong.`),
+      ...[...findMoney(added), ...files.flatMap(({ before, after }) => findBroken(after, before, names)), ...findLost(files)].map(({ text }) => text),
+    ];
+    for (const { name } of files) {
       const mentions = notes.filter((n) => !files.some((f) => f.path === n.path) && links(n.body).some((link) => normalise(link) === normalise(name))).map((n) => n.name);
       if (mentions.length && !isChecked) warnings.push(`Other notes link to ${name}, check if they need the same update: ${mentions.join(', ')}.`);
     }
