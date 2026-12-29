@@ -42,6 +42,18 @@ test('plain text finds the notes it belongs to, and new topics find nothing', as
   assert.deepEqual(await related(jobs, { title: 'New car', content: 'Bought a red bicycle.' }), []);
 });
 
+test('in a note that changes, one unusual word is enough', async () => {
+  const notes = { 'A/Food.md': '# Food\n\n## Habits\n\n- Supplements: creatine.\n\n## Open questions\n\n- Any other supplements?\n- Height?', 'A/Shop.md': 'Sells supplements.' };
+  const changes = [replace('Food', '- Supplements: creatine.', '- Supplements: creatine and zinc.')];
+  assert.deepEqual(await related(notes, { title: 'Zinc', content: 'I also take zinc.', changes }), ['Food > Open questions: - Any other supplements?']);
+});
+
+test('a linked note is also compared with the lines around the change', async () => {
+  const notes = { 'A/Jobs.md': '# Jobs\n\n- Interviewing at Lunar. See [[Plan]].\n- Next: the panel.', 'A/Plan.md': 'Present the robot at the panel.', 'A/Other.md': 'A wooden panel.' };
+  const changes = [replace('Jobs', '- Interviewing at Lunar. See [[Plan]].', '- Lunar: on hold. See [[Plan]].')];
+  assert.deepEqual(await related(notes, { title: 'Hold', content: 'On hold.', changes }), ['Jobs: - Next: the panel.', 'Plan: Present the robot at the panel.']);
+});
+
 test('names of hidden notes do not come up', async () => {
   const found = await related({ ...jobs, 'A/Links.md': 'Lunar Cargo interview: see [[Secret]].' }, news);
   assert.ok(found.includes('Links: Lunar Cargo interview: see [hidden note].'));

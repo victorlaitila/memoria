@@ -8,7 +8,7 @@ The important choices behind Memoria, newest first. Each says what was decided, 
 
 - **Problem:** a suggestion could fit its place and still make another line wrong. In one real case, a line was replaced, and four other lines that were now outdated stayed.
 - **Decision:** when an AI tool sends a change, Memoria applies it in memory and looks for lines that mention the same things or are next to a replaced line. The tool has to change each of them or confirm that it is still right. Only then is the suggestion saved.
-- **Why:** the tool is still in the conversation, so it can fix the change or ask the user. A plain word search is enough to find candidates, because the tool judges them. In that real case it found every outdated line. In `npm run eval:suggest`, problems fell from 13 to at most 1 out of 32 checks, with two different models.
+- **Why:** the tool is still in the conversation, so it can fix the change or ask the user. A plain word search is enough to find candidates, because the tool judges them. In that real case the first version found four of the five outdated lines. The fifth was in a linked note, so linked notes are now also compared with the lines around the change. In `npm run eval:suggest`, problems fell from 13 to 0 or 1 out of 32 checks, with two different models. A weaker model sometimes asks the user instead of saving.
 - **Limit:** the AI can wrongly say that a line is still right, and a line about the same thing in completely different words can be missed.
 - **Rejected:** only warning the user when they approve, which leaves the work to them.
 

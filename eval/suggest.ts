@@ -32,6 +32,10 @@ const cases: { name: string; say: string; gone: RegExp[]; kept: RegExp[] }[] = [
     name: 'vegetarian', say: 'Save this to Memoria: I became a vegetarian at the start of February 2030.',
     gone: [/^- Eats everything, no restrictions\.$/m, /^- Usual meal prep: chicken wok/m, /mostly from chicken and quark\.$/m], kept: [/vegetarian/i, /120 g/, /oatmeal/],
   },
+  {
+    name: 'answers a question', say: 'Save this to Memoria: besides oat milk I also drink green tea and one coffee every day.',
+    gone: [/Any other daily drinks/], kept: [/green tea/i, /coffee/i, /Foods to avoid|foods to avoid/, /oat milk/],
+  },
   { name: 'simple addition', say: 'Save this to Memoria: I have started to drink green tea every morning.', gone: [], kept: [/green tea/i, /Eats everything/, /oatmeal/, /chicken wok/] },
 ];
 
@@ -44,7 +48,7 @@ const results = await Promise.all(cases.map(async ({ name, say, gone, kept }) =>
     await cp(join(import.meta.dirname, 'suggest-vault'), vault, { recursive: true });
     await mkdir(join(vault, 'Inbox'));
     await writeFile(join(root, 'mcp.json'), JSON.stringify({ mcpServers: { memoria: { command: process.execPath, args: [join(server, 'index.ts'), '--vault', vault, '--allow', 'Career', '--allow', 'Life', '--suggest', 'Inbox', '--client', 'Eval'] } } }));
-    const child = run('claude', ['-p', say, '--model', values.model, '--mcp-config', join(root, 'mcp.json'), '--strict-mcp-config', '--setting-sources', '', '--tools', '', '--allowedTools', 'mcp__memoria', '--system-prompt', 'You are a helpful assistant in a chat app. The user is Robin Example.', '--output-format', 'stream-json', '--verbose'], { cwd: root, timeout: 240_000, maxBuffer: 50_000_000 });
+    const child = run('claude', ['-p', say, '--model', values.model, '--mcp-config', join(root, 'mcp.json'), '--strict-mcp-config', '--setting-sources', '', '--tools', '', '--allowedTools', 'mcp__memoria', '--system-prompt', 'You are a helpful assistant in a chat app. The user is Robin Example. Today is 2030-02-03.', '--output-format', 'stream-json', '--verbose'], { cwd: root, timeout: 240_000, maxBuffer: 50_000_000 });
     child.child.stdin?.end();
     const { stdout } = await child;
     if (values.show) {
