@@ -28,10 +28,8 @@ The app works with any folder of Markdown files. All names and notes in this rep
 An AI often updates one line and leaves three others that now contradict it. So before a suggestion reaches the inbox:
 
 1. **Related lines:** Memoria finds other lines that the news could make wrong. The AI has to correct or confirm each one.
-2. **Exact checks:** plain code looks for lost links and numbers, broken links and amounts of money. Anything that looks like a password or an account number is refused.
+2. **Exact checks:** plain code catches what an AI easily misses, such as numbers and links that got lost. Sensitive details, such as passwords, are refused.
 3. **A second AI:** a separate model gives a verdict on every line, and the first AI gets one chance to fix what it finds.
-
-The test for this gives a real AI made-up news, approves every suggestion without a look, and then searches the notes for mistakes. An early version without these checks left 13 mistakes in 32 checks. Now 1 to 3 remain in 48, in three runs with two models, even without the second AI.
 
 ## How it is built
 
@@ -70,4 +68,4 @@ npm run eval:suggest     # does a real AI leave the notes correct? Uses Claude C
 npm run eval:review      # does the second AI find known mistakes? Uses Cloudflare
 ```
 
-This is a personal project, built with Claude Code. The [decision log](docs/decisions.md) shows the thinking behind it.
+This is a personal project. The [decision log](docs/decisions.md) shows the thinking behind it.
