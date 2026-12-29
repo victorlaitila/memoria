@@ -2,7 +2,5 @@ PUBLIC_URL=http://localhost:4760
 TEAM_DOMAIN=http://localhost:4761
 POLICY_AUD=memoria-test
 OWNER_EMAIL=robin@example.com
-# Where an approved AI tool can receive its access, separated by commas. chatgpt.com if left out.
-APP_HOSTS=example.com
 # For the sync, add SYNC_KEY_HASH: the SHA-256 of a random 43-character key that the Mac keeps in a file.
 # For real notes, add VAULT (any name), INBOX and SCOPE (folders, separated by commas).

@@ -16,8 +16,11 @@ type Storage = { sql: Sql; kv: { get<T>(key: string): T | undefined; put(key: st
 type DurableObjectState = { storage: Storage; blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T> };
 type Env = { OAUTH_PROVIDER: OAuthHelpers; MEMORIA: { getByName(name: string): Pick<Memoria, 'fetch' | 'dashboard' | 'sync'> }; ASSETS: { fetch(url: string): Promise<Response> } };
 const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as Record<'PUBLIC_URL' | 'TEAM_DOMAIN' | 'POLICY_AUD' | 'OWNER_EMAIL', string>;
-/** The websites of the AI tools that can connect. Nobody else gets as far as the question to the owner. */
-const { APP_HOSTS = 'chatgpt.com' } = env as unknown as { APP_HOSTS?: string };
+const isLocal = PUBLIC_URL.startsWith('http://localhost:');
+/** The AI tools that can connect, by the website that receives the access. Nobody else gets as far as the question to the owner. */
+const CLIENTS: Record<string, string> = { 'chatgpt.com': 'ChatGPT', 'claude.ai': 'Claude', ...(isLocal && { 'example.com': 'Check' }) };
+/** Tells the storage which AI tool is asking. Always set here, so a tool can't choose it. */
+const CLIENT_HEADER = 'x-memoria-client';
 /** The hash of the key that the Mac syncs with. Without it, there is no sync. */
 const { SYNC_KEY_HASH } = env as unknown as { SYNC_KEY_HASH?: string };
 for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL })) {
@@ -25,14 +28,14 @@ for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD
 }
 
 /**
- * SCOPE is what ChatGPT can read, separated by commas. The dashboard shows the user everything.
+ * SCOPE is what the AI tools can read, separated by commas. The dashboard shows the user everything.
  * VAULT is the name of the real notes, which come from the Mac. Without it, there are only made-up notes.
  */
 const { VAULT, INBOX = 'Inbox', SCOPE = 'Career,Projects,Filler' } = env as unknown as { VAULT?: string; INBOX?: string; SCOPE?: string };
 
 /** Keeps the notes and works with them. A Worker on the free plan gets 10 ms per request, which is too little for this. */
 export class Memoria extends DurableObject {
-  private readonly mcp: ReturnType<typeof createMcpHandler>;
+  private readonly mcp: Record<string, ReturnType<typeof createMcpHandler>>;
   private readonly review: Review;
   private readonly store: SqlStore;
   private readonly storage: Storage;
@@ -47,21 +50,24 @@ export class Memoria extends DurableObject {
     });
     const vault = new Vault(store, SCOPE.split(','));
     if (vault.isAllowed(`${INBOX}/x`)) throw new Error('INBOX must not be in SCOPE.'); // or unreviewed suggestions would pass for notes
-    const inbox = new Inbox(store, INBOX, 'ChatGPT');
     this.review = new Review(vault, new WholeVault(store, INBOX), INBOX, store, async (all) => {
-      const seen = this.storage.kv.get<{ started: string; used?: string }>('ChatGPT');
-      return seen ? [{ client: 'ChatGPT', tools: toolNames(true), ...seen, sees: all.filter((note) => vault.isAllowed(note.path)).map((note) => note.path) }] : [];
+      const sees = all.filter((note) => vault.isAllowed(note.path)).map((note) => note.path);
+      return Object.values(CLIENTS).flatMap((client) => {
+        const seen = this.storage.kv.get<{ started: string; used?: string }>(client);
+        return seen ? [{ client, tools: toolNames(true), ...seen, sees }] : [];
+      });
     });
-    this.mcp = createMcpHandler(() => createServer(vault, inbox));
+    this.mcp = Object.fromEntries(Object.values(CLIENTS).map((client) => [client, createMcpHandler(() => createServer(vault, new Inbox(store, INBOX, client)))]));
   }
 
-  /** Requests from ChatGPT, which can only read and suggest. */
+  /** Requests from AI tools, which can only read and suggest. */
   override async fetch(request: Request) {
+    const client = request.headers.get(CLIENT_HEADER)!;
     const text = await request.text();
     const now = new Date().toISOString();
-    const seen = this.storage.kv.get<object>('ChatGPT') ?? { started: now };
-    this.storage.kv.put('ChatGPT', { ...seen, ...(text.includes('"tools/call"') && { used: now }) });
-    return this.mcp.fetch(new Request(request, { body: text || null }));
+    const seen = this.storage.kv.get<object>(client) ?? { started: now };
+    this.storage.kv.put(client, { ...seen, ...(text.includes('"tools/call"') && { used: now }) });
+    return this.mcp[client]!.fetch(new Request(request, { body: text || null }));
   }
 
   /** Requests from the user's dashboard, which can also change notes. Only for a checked login. */
@@ -108,6 +114,7 @@ const page = (details: ConsentDescription, handle: string) => `<!doctype html>
 <p>${details.clientDomain ? `Published by <b>${escape(details.clientDomain)}</b>.` : 'This app registered itself, so its name is not verified.'}
 Access goes to <b>${escape(details.redirectHost)}</b>.${details.redirectIsLoopback ? ' That is an app on your own computer.' : ''}</p>
 <p>It can read your notes and suggest changes, but not edit them.</p>
+<p><b>Only allow this if you just started it yourself.</b> Otherwise someone else could get your notes.</p>
 <form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
 <button name="decision" value="approve">Allow</button> <button name="decision" value="deny">Deny</button></form></body></html>`;
 
@@ -132,13 +139,13 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
     const handle = String(form.get('handle'));
     if (form.get('decision') !== 'approve') return new Response(null, { status: 302, headers: (await oauth.denyConsent(request, handle)).headers });
     const approved = await oauth.approveConsent(request, handle);
-    const { redirectTo } = await oauth.completeAuthorization({ request: approved.request, userId: 'owner', metadata: {}, scope: approved.request.scope, props: {} });
+    const { redirectTo } = await oauth.completeAuthorization({ request: approved.request, userId: 'owner', metadata: {}, scope: approved.request.scope, props: { client: CLIENTS[new URL(approved.request.redirectUri).host] } });
     approved.headers.set('Location', redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
   }
   const asked = await oauth.parseAuthRequest(request);
   const details = await oauth.describeConsent(asked);
-  if (!APP_HOSTS.split(',').includes(details.redirectHost)) return new Response('Only known AI tools can connect.', { status: 403 });
+  if (!Object.hasOwn(CLIENTS, details.redirectHost)) return new Response('Only known AI tools can connect.', { status: 403 });
   const { handle, headers } = await oauth.beginConsent(asked);
   headers.set('Content-Type', 'text/html; charset=utf-8');
   return new Response(page(details, handle), { headers });
@@ -146,7 +153,13 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
 
 export default new OAuthProvider<Env>({
   apiRoute: '/mcp',
-  apiHandler: { fetch: (request: Request, env: Env) => env.MEMORIA.getByName(VAULT ?? 'main').fetch(request) },
+  apiHandler: {
+    fetch(request: Request, env: Env, context: { props?: { client?: string } }) {
+      const headers = new Headers(request.headers);
+      headers.set(CLIENT_HEADER, context.props?.client ?? 'ChatGPT'); // connections from before this was saved are all ChatGPT's
+      return env.MEMORIA.getByName(VAULT ?? 'main').fetch(new Request(request, { headers }));
+    },
+  },
   defaultHandler: {
     async fetch(request: Request, env: Env) {
       const { pathname } = new URL(request.url);
@@ -173,10 +186,10 @@ export default new OAuthProvider<Env>({
   },
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/oauth/token',
-  // Registering would let anyone fill the storage, and ChatGPT doesn't need it. The local check does.
-  ...(PUBLIC_URL.startsWith('http://localhost:') && { clientRegistrationEndpoint: '/oauth/register' }),
+  // Registering would let anyone fill the storage, and ChatGPT and Claude don't need it. The local check does.
+  ...(isLocal && { clientRegistrationEndpoint: '/oauth/register' }),
   clientIdMetadataDocumentEnabled: true,
-  clientIdMetadataDocumentFallback: { eligible: (id) => APP_HOSTS.split(',').includes(new URL(id).host) }, // copies for anyone would do the same
+  clientIdMetadataDocumentFallback: { eligible: (id) => Object.hasOwn(CLIENTS, new URL(id).host) }, // copies for anyone would do the same
   refreshTokenIdleTTL: 30 * 24 * 60 * 60, // a connection ends when it hasn't been used for 30 days
   scopesSupported: ['mcp', 'offline_access'],
   requiredScopes: ['mcp'],

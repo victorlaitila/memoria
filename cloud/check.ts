@@ -70,6 +70,11 @@ assert.equal((await fetch(ask('https://evil.example/'), { redirect: 'manual', he
 
 const stranger = 'https://stranger.example/callback';
 assert.equal((await fetch(ask(stranger, (await register(stranger)).client_id), { headers: login })).status, 403);
+// Claude, with its own published details. ChatGPT's website refuses to give its details to a local server.
+const claude = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+const claudePage = await fetch(ask((await json(await fetch(claude))).redirect_uris[0], claude), { headers: login });
+assert.match(await claudePage.text(), /Connect Claude\?/);
+console.log('Claude can ask to connect');
 const shown = await fetch(ask(redirect), { headers: login });
 const html = await shown.text();
 assert.ok(shown.ok && !html.includes('<script>'), html);
@@ -89,7 +94,7 @@ const call = async (method: string, params: object) => {
   const started = performance.now();
   const response = await fetch(`${base}/mcp`, {
     method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18' },
+    headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18', 'x-memoria-client': 'ChatGPT' }, // it can't choose its name
   });
   const text = await response.text();
   assert.ok(response.ok, `${response.status} ${text}`);
@@ -128,11 +133,13 @@ assert.equal((await app('api/undo', { id: 'x' }, { 'Content-Type': 'text/plain' 
 const state = async () => JSON.parse((await app('api/state')).text);
 const { waiting, connections } = await state();
 assert.ok(connections[0].used && connections[0].sees.length === 54, JSON.stringify(connections));
+assert.deepEqual(connections.map((connection: { client: string }) => connection.client), ['Check']);
+assert.equal(waiting.at(-1).from, 'Check');
 const { id } = waiting.at(-1);
 const { version } = JSON.parse((await app('api/preview', { id, changes: [change] })).text);
 assert.equal((await app('api/approve', { id, changes: [change], version })).status, 200);
 assert.match((await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text, /Paint it\./);
 assert.equal((await app('api/undo', { id: (await state()).history[0].id })).status, 200);
 assert.doesNotMatch((await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text, /Paint it\./);
-console.log('dashboard: works, and an approved change reaches ChatGPT until it is undone');
+console.log('dashboard: works, and an approved change reaches the AI tool until it is undone');
 access.close();

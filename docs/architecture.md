@@ -25,7 +25,7 @@ flowchart LR
   claude[Claude Code] -->|read and suggest| stdio --> vault
   local --> vault
   local <-->|sync every minute<br>sync key| worker
-  chatgpt[ChatGPT] -->|read and suggest<br>OAuth| worker
+  chatgpt[ChatGPT, Claude] -->|read and suggest<br>OAuth| worker
   phone[Dashboard on the phone] -->|Cloudflare login| worker
   worker --> store
 ```
@@ -84,7 +84,7 @@ Both sides check right before writing that the note is still the version that wa
 
 | Way in | Who | Protection | Can do |
 |---|---|---|---|
-| `/mcp` | AI tools | OAuth, approved by the owner after logging in. Only listed apps can ask (`APP_HOSTS`) | Read allowed folders, suggest |
+| `/mcp` | AI tools | OAuth, approved by the owner after logging in. Only ChatGPT and Claude can ask | Read allowed folders, suggest |
 | `/app/`, `/authorize` | The owner | Cloudflare Access, then the Worker checks the signed login and the email again | Everything in the dashboard |
 | `/sync/` | The Mac | A random 256-bit key. Cloudflare has only its hash | Everything |
 | `localhost:4747` | This Mac | Listens on this computer only, and refuses requests from other websites | Everything in the dashboard |
