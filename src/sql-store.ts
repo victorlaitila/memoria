@@ -85,8 +85,9 @@ export class SqlStore implements Files, History, Remote {
   private record(files: FileChange[], kind: string, title: string, from: string, undoes: string | null) {
     const id = this.log(kind, title, from, undoes);
     for (const { path, before, after } of files) {
-      if (this.content(path) !== before) throw new ChangeError('The note has changed since you opened this. Check the change again.');
-      this.sql.exec('UPDATE files SET content = ? WHERE path = ?', after, path);
+      if ((this.content(path) ?? '') !== before) throw new ChangeError('The note has changed since you opened this. Check the change again.');
+      if (after) this.sql.exec('INSERT OR REPLACE INTO files (path, content) VALUES (?, ?)', path, after);
+      else this.sql.exec('DELETE FROM files WHERE path = ?', path);
       this.sql.exec('INSERT INTO changed_files (change, path, before, after) VALUES (?, ?, ?, ?)', id, path, before, after);
     }
   }
@@ -132,7 +133,8 @@ export class SqlStore implements Files, History, Remote {
     this.transaction(() => {
       const files = this.files(id).map((file) => {
         const now = this.content(file.path);
-        const after = now === undefined ? undefined : merge(file.after, now, file.before);
+        // A new note is removed again, unless something was written in it since.
+        const after = now === undefined ? undefined : file.before ? merge(file.after, now, file.before) : now === file.after ? '' : undefined;
         if (now === undefined || after === undefined) throw new ChangeError('This text has changed since then. Undo the newer change first, or edit the note yourself.');
         return { ...file, before: now, after };
       });

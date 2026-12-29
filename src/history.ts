@@ -54,13 +54,22 @@ export class GitHistory implements History {
   async save(files: FileChange[], { kind, title, from }: Entry) {
     await this.saveOtherEdits();
     const paths = files.map((file) => file.path);
+    const disk = new DiskFiles(this.root);
+    const created: string[] = [];
     try {
-      for (const { path, after } of files) await new DiskFiles(this.root).write(path, after);
+      for (const { path, before, after } of files) {
+        if (before) await disk.write(path, after);
+        else if (await disk.create(path, after)) created.push(path);
+        else throw new ChangeError(`There already is a note at ${path}.`);
+      }
       await this.git('add', '--', ...paths);
       const message = kind === 'edited' ? ['-m', EDITED + title] : ['-m', APPROVED + title, '-m', `From: ${from}`];
       await this.git('commit', '--quiet', ...message, '--', ...paths);
     } catch (error) {
-      await this.git('checkout', '--quiet', 'HEAD', '--', ...paths);
+      await this.git('reset', '--quiet', '--', ...paths);
+      for (const path of created) await disk.remove(path);
+      const existing = files.filter((file) => file.before).map((file) => file.path);
+      if (existing.length) await this.git('checkout', '--quiet', 'HEAD', '--', ...existing);
       throw error;
     }
   }
@@ -90,7 +99,7 @@ export class GitHistory implements History {
     const files = item.paths.map(async (path) => ({
       name: basename(path, '.md'),
       path,
-      before: await this.git('show', `${id}^:${path}`),
+      before: await this.git('show', `${id}^:${path}`).catch(() => ''), // a new note
       after: await this.git('show', `${id}:${path}`),
     }));
     return { item, files: await Promise.all(files) };

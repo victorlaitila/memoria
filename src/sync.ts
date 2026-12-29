@@ -4,15 +4,12 @@ import { dirname, join } from 'node:path';
 import * as z from 'zod';
 import { ChangeError } from './changes.ts';
 import { merge } from './diff.ts';
-import type { DiskFiles } from './files.ts';
+import { isInstructions, type DiskFiles } from './files.ts';
 import type { GitHistory } from './history.ts';
 import { frontmatterLength } from './vault.ts';
 
 export const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 export const isSuggestion = (path: string) => path.split('/').at(-1)!.startsWith('Suggestion - ');
-
-/** AI tools on the Mac follow these files, so a change from the online version always needs the user's yes. */
-const isInstructions = (path: string) => /^(CLAUDE|AGENTS|GEMINI)(\.local)?\.md$/i.test(path.split('/').at(-1)!);
 
 /** `before` is the hash of the version being replaced, and null means that there is no such note. */
 export type RemoteChange = { path: string; before: string | null; content: string | null };

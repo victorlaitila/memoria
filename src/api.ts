@@ -49,7 +49,7 @@ export async function answer(review: Review, method: string, action: string, tex
     return { status: 200, body: (await actions[action]!(review, parseJson(text))) ?? {} };
   } catch (error) {
     if (error instanceof ChangeError) return { status: 409, body: { error: error.message } };
-    if (error instanceof z.ZodError) return { status: 400, body: { error: 'Choose a note and a section, and write the new text.' } };
+    if (error instanceof z.ZodError) return { status: 400, body: { error: 'Something is missing. Fill in every field.' } };
     console.error('[memoria]', error);
     return { status: 500, body: { error: 'Something went wrong, and the change may not be saved. Reload the page and check.' } };
   }

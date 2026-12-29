@@ -66,6 +66,7 @@ sequenceDiagram
 - If the note changed after the user saw it, nothing is saved and the new result is shown first.
 - If the AI couldn't say exactly where the text belongs, the user chooses the note and section.
 - Finding those lines is a word search (`src/related.ts`). Judging them is up to the AI, which knows the conversation.
+- A new note goes in a folder that the AI can already see. Memoria writes its metadata, and undoing removes it, unless something was written in it since.
 - Exact checks (`src/checks.ts`) find links and numbers that disappear, links that lead nowhere, and amounts of money. The AI has to fix or confirm them, and the approval screen shows what is left. Passwords and card, account, ID and policy numbers are refused before anything is saved.
 - The second AI (`src/reviewer.ts`) looks for outdated lines, contradictions and made-up details. It runs only in the online version, sees the changed notes and the related lines without the names of hidden notes, and can't change anything. If it doesn't answer, the suggestion is saved and marked as not checked.
 - Suggestions are never searchable, so unreviewed text can't come back as if it were a fact.

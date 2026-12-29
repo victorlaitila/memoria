@@ -2,6 +2,16 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 13. Suggestions can create notes, in existing folders only
+
+*2026-12-29*
+
+- **Decision:** a suggestion can include a new note, together with changes to others, such as a link to it. The AI tool chooses the name, folder and text. Memoria writes the metadata, with the type that all notes in the folder share, if they do.
+- **Why:** news about a new topic was saved as plain text that the user had to place. Existing folders keep the structure in the user's hands.
+- **Against clutter:** the tool is told to create notes only for topics that will grow. Related lines show where the topic is already mentioned, and a new note that nothing links to is questioned.
+- **Safety:** a name like CLAUDE.md is refused, because AI tools on the Mac follow those files. If the name belongs to a hidden note, only the user is told.
+- **Rejected:** letting suggestions rename, move or delete notes. That is rarer, and harder to check at a glance.
+
 ## 12. Exact checks for what an AI doesn't notice
 
 *2026-12-29*

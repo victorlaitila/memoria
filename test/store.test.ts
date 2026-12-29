@@ -85,6 +85,42 @@ for (const [name, open] of Object.entries(stores)) {
       await close?.();
     });
 
+    test('a new note is saved with its links, and undo removes it unless it was used since', async () => {
+      const { files, review, inbox, approve, close } = await start();
+      const before = await files.read(CAREER);
+      const create = (note: string): Change => ({ action: 'create', note, folder: 'projects', text: `# ${note}\n\nA house for birds.\n\n## Plans\n\n- Paint it.` });
+      const item = await approve([create('Birdhouse'), add('Career Overview', 'Experience', '- Builds a [[Birdhouse]].')]);
+      const path = 'Projects/Birdhouse.md';
+      assert.deepEqual(item.paths, [CAREER, path]);
+      const text = await files.read(path);
+      assert.match(text, /^---\ntype: project\nstatus: confirmed\nsources:\n  - Suggestion from Test, [\d-]+, approved by the user\ncreated: [\d-]+\nupdated: [\d-]+\n---\n\n# Birdhouse\n\nA house for birds\.\n\n## Plans\n\n- Paint it\.\n$/);
+      assert.deepEqual((await review.change(item.id)).notes.map((n) => [n.name, n.isNew]), [['Career Overview', false], ['Birdhouse', true]]);
+      await review.undo(item.id);
+      assert.ok(!(await files.list()).includes(path));
+      assert.equal(await files.read(CAREER), before);
+
+      const second = await approve([create('Birdhouse')]);
+      await approve([add('Birdhouse', 'Plans', '- Sell it.')]);
+      await assert.rejects(review.undo(second.id), /changed since then/);
+      assert.match(await files.read(path), /- Sell it\./);
+
+      // The other note is hidden from the AI tool, so only the user is told.
+      await inbox.add({ title: 'Health', content: 'x', changes: [create('Health')] });
+      const { waiting } = await review.state();
+      assert.match(waiting.at(-1)!.preview!.warnings.join(), /Another note is already called "Health"/);
+      await close?.();
+    });
+
+    test('a new note that cannot be saved leaves nothing behind', async () => {
+      const { files, history, close } = await start();
+      const taken = await files.read(ROBOT);
+      const all = [{ path: 'Projects/New.md', name: 'New', before: '', after: 'New' }, { path: ROBOT, name: 'Robot', before: '', after: 'Overwritten' }];
+      await assert.rejects(history.save(all, { kind: 'approved', title: 'x', from: 'x' }));
+      assert.equal(await files.read(ROBOT), taken);
+      assert.ok(!(await files.list()).includes('Projects/New.md'));
+      await close?.();
+    });
+
     test("the user's own edit is saved only over the version it started from", async () => {
       const { files, review, close } = await start();
       const { text, version } = await review.note('Private/Health.md');

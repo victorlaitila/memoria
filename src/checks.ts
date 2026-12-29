@@ -47,6 +47,12 @@ export function findBroken(text: string, old: string, names: string[]): Point[] 
   return unique(linksIn(text).filter((link) => !known.has(normalise(link)) && !known.has(normalise(link.split('/').at(-1)!))).map((link) => `Links to "${link}", which doesn't exist yet.`));
 }
 
+/** New notes that nothing links to. */
+export const findUnlinked = (files: FileChange[]): Point[] => {
+  const links = new Set(files.flatMap(({ after }) => linksIn(after)).map(normalise));
+  return unique(files.filter(({ before, name }) => !before && !links.has(normalise(name))).map(({ name }) => `Nothing links to the new note "${name}".`));
+};
+
 function isCard(text: string) {
   const digits = [...text.replace(/\D/g, '')].reverse().map(Number);
   return digits.length >= 13 && digits.length <= 19 && digits.reduce((sum, digit, i) => sum + (i % 2 ? (digit * 2 > 9 ? digit * 2 - 9 : digit * 2) : digit), 0) % 10 === 0;

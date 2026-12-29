@@ -41,7 +41,7 @@ async function describe(vault: Vault, suggestion: { title: string; content: stri
   const lines: string[] = [];
   const number = (mark: string, text: string) => `${lines.push(text)} ${mark} ${text}`;
   const changed = files.map(({ path, name }) => {
-    const [old, now] = [before.get(path)!, after.find((note) => note.path === path)!.body];
+    const [old, now] = [before.get(path) ?? '', after.find((note) => note.path === path)!.body];
     const rows = compare(old, now, now.length > MAX_NOTE ? 3 : Infinity).filter(({ kind, text }) => kind === 'gap' || text.trim());
     return `<note name="${name}">\n${rows.map(({ kind, text }) => (kind === 'gap' ? '...' : /^#{1,6}\s/.test(text) ? text : kind === 'remove' ? `- ${text}` : number(kind === 'add' ? '+' : '=', text))).join('\n')}\n</note>`;
   });

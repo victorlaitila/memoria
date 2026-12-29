@@ -58,6 +58,8 @@ a.line:focus-visible { outline-offset: -2px; border-radius: 1.1rem; }
 .search svg { position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); color: var(--quiet); width: 1.1rem; height: 1.1rem; }
 input, select, textarea { font: inherit; color: var(--text); background: var(--group); border: 1px solid var(--line); border-radius: 0.85rem; width: 100%; }
 input { height: 2.9rem; padding: 0 1rem 0 2.6rem; }
+input.plain { padding: 0 0.8rem; font-size: 1rem; background: rgb(0 0 0 / 0.3); }
+.new { color: var(--mint); font-size: 0.875rem; margin: 0.15rem 0 0.7rem; }
 input::placeholder { color: var(--quiet); }
 input::-webkit-search-cancel-button { display: none; }
 

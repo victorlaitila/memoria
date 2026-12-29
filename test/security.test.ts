@@ -81,3 +81,25 @@ test("instructions for AI tools change on the Mac only with the user's yes", asy
   await run();
   assert.equal(await online.read('CLAUDE.md'), 'changed on the Mac');
 });
+
+test('a new note goes only where the tool can already see notes', async () => {
+  const store = sqlStore();
+  for (const path of ['A/One.md', 'A/Sub/Two.md', 'B/Secret.md', 'C/Single.md', 'C/Hidden.md']) await store.create(path, 'Text.');
+  const vault = new Vault(store, ['A', 'C/Single.md']);
+  const create = (note: string, folder?: string) => applyChanges(vault, [{ action: 'create', note, ...(folder && { folder }), text: 'Text.' }], { source: 's', date: '2030-01-01' });
+  assert.equal((await create('New', 'a/sub/'))[0]!.path, 'A/Sub/New.md');
+  for (const folder of [undefined, 'B', 'C', 'A/..', 'A/../B', '../A', '/A', 'A/New', '.git', '']) {
+    await assert.rejects(create('New', folder), (error: Error) => error.message === 'Say which folder the new note belongs in: A; A/Sub', String(folder));
+  }
+  for (const name of ['../x', 'a/b', 'a\\b', '.hidden', 'CLAUDE', 'claude.local', 'Agents', 'x.md', 'a]]b', 'a\nb', 'a|b', 'x'.repeat(101)]) await assert.rejects(create(name, 'A'), /can't be the name/, name);
+  await assert.rejects(create('ONE', 'A/Sub'), /already is a note/);
+  assert.equal((await create('Secret', 'A')).length, 1); // the tool must not learn that this name is taken
+});
+
+test('proposing a note with the name of a hidden one does not uncover links to it', async () => {
+  const store = sqlStore();
+  await store.create('A/One.md', 'Met [[Secret]] in Oslo.');
+  await store.create('B/Secret.md', 'Text.');
+  const after = await new Vault(store, ['A']).notes(new Map([['A/Secret.md', 'Met in Oslo.'], ['A/Open.md', 'See [[Open]].']]));
+  assert.deepEqual(after.map((note) => note.body), ['Met [hidden note] in Oslo.', 'Met in Oslo.', 'See [[Open]].']);
+});

@@ -136,8 +136,13 @@ export class Vault {
   // shortcut: rereads every allowed note per call, so edits show at once; cache by mtime when calls get slow
   /** `instead` has other contents for some paths, to see the notes as they would be after a change. */
   async notes(instead = new Map<string, string>()): Promise<Note[]> {
-    const allowed = (await this.files.list()).filter((path) => this.isAllowed(path));
-    const visible = new Set(allowed.map((path) => normalise(basename(path))));
+    const existing = await this.files.list();
+    const nameOf = (path: string) => normalise(basename(path));
+    const added = [...instead.keys()].filter((path) => !existing.includes(path) && this.isAllowed(path));
+    const allowed = [...existing.filter((path) => this.isAllowed(path)), ...added];
+    // A new note with the name of a hidden one must not uncover the links to the hidden one.
+    const hidden = new Set(added.length ? existing.filter((path) => !this.isAllowed(path)).map(nameOf) : []);
+    const visible = new Set(allowed.filter((path) => existing.includes(path) || !hidden.has(nameOf(path))).map(nameOf));
     return Promise.all(allowed.map(async (path) => parseNote(path, this.redact(instead.get(path) ?? (await this.files.read(path)), visible))));
   }
 }

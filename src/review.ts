@@ -12,7 +12,7 @@ import type { Keep, Sync } from './sync.ts';
 import { waitingIn } from './suggestions.ts';
 import { frontmatterLength, normalise, sectionNames, type Note, type Vault } from './vault.ts';
 
-export type Preview = { version: string; warnings: string[]; notes: { name: string; path: string; rows: Row[]; metadata: Row[] }[] };
+export type Preview = { version: string; warnings: string[]; notes: { name: string; path: string; isNew: boolean; rows: Row[]; metadata: Row[] }[] };
 export type Waiting = { id: string; title: string; from: string; created: string; text: string; note?: string; changes: Change[]; checked?: { place: string; line: string }[]; review?: string[] | 'failed'; preview?: Preview; problem?: string };
 
 const CONTEXT = 3;
@@ -31,12 +31,13 @@ const parts = (content: string) => {
   const length = frontmatterLength(text);
   return { meta: text.slice(0, length), body: text.slice(length) };
 };
-const changedOnly = (rows: Row[]) => rows.filter((row) => row.kind === 'add' || row.kind === 'remove');
+const changedOnly = (rows: Row[]) => rows.filter((row) => (row.kind === 'add' || row.kind === 'remove') && row.text && row.text !== '---');
 
 const fingerprint = (content: string) => createHash('sha256').update(content).digest('hex');
 const marked = ({ name, path, before, after }: FileChange) => ({
   name,
   path,
+  isNew: !before,
   rows: compare(parts(before).body.trim(), parts(after).body.trim()),
   metadata: changedOnly(compare(parts(before).meta, parts(after).meta)),
 });
@@ -111,9 +112,12 @@ export class Review {
     const notes = await this.vault.notes();
     const added = addedIn(files);
     const names = await this.vault.allNames();
+    const taken = new Set(names.map(normalise));
     const warnings = [
       ...findSecrets(added).map((kind) => `This looks like ${kind}. Don't approve it unless that is wrong.`),
-      ...[...findMoney(added), ...files.flatMap(({ before, after }) => findBroken(after, before, names)), ...findLost(files)].map(({ text }) => text),
+      // The AI tool wasn't told, because the other note can be one that it may not see.
+      ...files.filter(({ before, name }) => !before && taken.has(normalise(name))).map(({ name }) => `Another note is already called "${name}". Links could lead to the wrong one.`),
+      ...[...findMoney(added), ...files.flatMap(({ before, after }) => findBroken(after, before, [...names, ...files.map((file) => file.name)])), ...findLost(files)].map(({ text }) => text),
     ];
     for (const { name } of files) {
       const mentions = notes.filter((n) => !files.some((f) => f.path === n.path) && links(n.body).some((link) => normalise(link) === normalise(name))).map((n) => n.name);

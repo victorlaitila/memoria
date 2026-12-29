@@ -221,7 +221,11 @@ function note() {
 }
 
 // ---- Inbox
-const sheet = (changed) => el('div', { className: 'change' }, el('a', { className: 'quiet', href: address('note', changed.path) }, fullName(changed.path)), changed.rows.map(changeRow),
+const sheet = (changed) => el('div', { className: 'change' }, el('a', { className: 'quiet', href: address('note', changed.path) }, fullName(changed.path)),
+  // A new note is all new, so it is shown as it will look instead of marking every line.
+  changed.isNew
+    ? [el('p', { className: 'new' }, 'New note'), el('article', { className: 'prose' }, markdown(changed.rows.filter((row) => row.kind !== 'remove').map((row) => row.text).join('\n').replace(/^\s*#\s+.*\n?/, ''), noteAddress))]
+    : changed.rows.map(changeRow),
   changed.metadata.length > 0 && el('details', {}, el('summary', {}, 'Source and date'), changed.metadata.map(changeRow)));
 
 function editor(item, draft) {
@@ -237,10 +241,19 @@ function editor(item, draft) {
     const options = state.notes.filter((entry) => entry.editable && entry.sections.length);
     const known = options.find((entry) => entry.name === change.note);
     const add = change.action === 'add';
+    const create = change.action === 'create';
+    const name = create && el('input', { className: 'plain', value: change.note, maxLength: 100 });
+    if (create) name.oninput = () => (change.note = name.value);
+    const folders = [...new Set(state.notes.filter((entry) => entry.editable).map((entry) => folderOf(entry.path).join('/')).filter(Boolean))].sort();
+    // Only for text that the AI tool didn't place itself.
+    const swap = draft.unplaced && el('div', {}, el('button', { className: 'pill', onclick: () => { Object.assign(change, create ? { action: 'add', note: '', section: '', folder: undefined } : { action: 'create', note: item.title, section: undefined }); render(); } }, create ? 'Add to an existing note' : 'Make a new note'));
     return el('fieldset', {},
+      swap,
+      create && field('Name', name),
+      create && field('Folder', choose(folders, folders.find((folder) => folder.toLowerCase() === change.folder?.toLowerCase()), (value) => (change.folder = value))),
       add && field('Note', choose(options.map((entry) => entry.name), known?.name, (value) => { change.note = value; change.section = ''; render(); })),
       add && field('Section', choose(known?.sections ?? [], change.section, (value) => (change.section = value))),
-      field(add ? 'Text to add' : `New text in ${change.note}`, text),
+      field(create ? 'Text' : add ? 'Text to add' : `New text in ${change.note}`, text),
       draft.changes.length > 1 && el('div', {}, el('button', { className: 'pill', onclick: () => { draft.changes.splice(index, 1); render(); } }, 'Leave out this change')));
   });
   return [
@@ -264,7 +277,7 @@ function startEditing(item) {
     const sections = state.notes.find((entry) => entry.name === change.note)?.sections ?? [];
     if (change.section && !sections.includes(change.section)) change.section = sections.find((name) => name.split(' > ').at(-1).toLowerCase() === change.section.toLowerCase()) ?? '';
   }
-  drafts.set(item.id, { changes, preview: before?.preview, editing: true });
+  drafts.set(item.id, { changes, preview: before?.preview, editing: true, unplaced: !item.changes.length });
   render();
 }
 

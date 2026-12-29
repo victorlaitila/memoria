@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema } from './changes.ts';
-import { addedIn, findBroken, findLost, findMoney, findSecrets, type Point } from './checks.ts';
+import { addedIn, findBroken, findLost, findMoney, findSecrets, findUnlinked, type Point } from './checks.ts';
 import { findRelated, type Related } from './related.ts';
 import { reviewSuggestion, type Ask } from './reviewer.ts';
 import { search } from './search.ts';
@@ -19,6 +19,7 @@ const SUGGEST_INSTRUCTIONS = `
 Use suggest to save something new about the user, but only when they ask you to or agree to it. It goes to an inbox and is not a fact until they approve it, and they should be able to approve it without checking your work:
 - Search for everything the news affects, not only the obvious note, and put all the changes in one suggestion. Afterwards nothing may contradict anything else.
 - Keep each fact in the one note where it belongs, and link to it from others with [[Note name]].
+- Create a new note only for a topic of its own that no note covers and that will probably grow, such as a new project. Link to it from a related note in the same suggestion. A single fact goes in the closest existing note.
 - News that makes a note outdated is not a conflict, so don't ask about it: replace what is no longer true with what is true now and since when. Keep what is still worth knowing about the past, marked as past. If the news makes a detail wrong but not what replaces it, say that it is no longer current. If it answers an open question in a note, remove the question.
 - When you replace text, keep its links, dates and other facts unless they are wrong.
 - Write only what the user said. Ask them first only if you can't tell what they mean, or if they seem to be wrong about the past.`;
@@ -61,7 +62,7 @@ function describeOverview(notes: Note[]) {
     .join('\n\n');
 }
 
-const askAbout = (points: Point[], lines: Related[], hasChanges: boolean) => ['Not saved yet.', points.length && askAboutPoints(points), lines.length && askAboutLines(lines, hasChanges), 'Then send the whole suggestion again, with every change.'].filter(Boolean).join('\n\n');
+const askAbout = (points: Point[], lines: Related[], isPlaced: boolean) => ['Not saved yet.', points.length && askAboutPoints(points), lines.length && askAboutLines(lines, isPlaced), 'Then send the whole suggestion again, with every change.'].filter(Boolean).join('\n\n');
 
 const askAboutPoints = (points: Point[]) => `Check these first:
 
@@ -69,15 +70,16 @@ ${points.map(({ id, text }) => `[${id}] ${text}`).join('\n')}
 
 - Something that is still true must stay: put it back. If the news made it wrong, put its code in stillRight.
 - A link must have the exact name of an existing note. Keep a new name only if the user wants that note, with its code in stillRight.
+- A new note should have a link from the note where someone would look for it. Add one there, or put the code in stillRight if no note fits.
 - Leave out amounts of money, also from content. Only a rough goal can stay, with its code in stillRight.`;
 
-const askAboutLines = (lines: Related[], hasChanges: boolean) => `These lines mention the same things or are next to the change. They would stay as they are:
+const askAboutLines = (lines: Related[], isPlaced: boolean) => `These lines mention the same things or are next to the change. They would stay as they are:
 
 ${lines.map(({ id, place, line }) => `[${id}] ${place}\n${line}`).join('\n\n')}
 
 Go through each line. Would it be wrong, outdated or misleading if the suggestion is approved?
 - If so, add a change that corrects it. If the news doesn't settle it, leave the line, put its code in stillRight and mention the open point in content. Don't hold back the rest to ask.
-- If it is still right, or about something else, put its code in stillRight.${hasChanges ? '' : '\nIf the news belongs in one of these places, give the exact changes.'}`;
+- If it is still right, or about something else, put its code in stillRight.${isPlaced ? '' : '\nIf the news belongs in one of these places, change that note instead.'}`;
 
 /** Sent back by the tool, so a suggestion is held back for its review only once. */
 const reviewCode = (title: string) => `r${createHash('sha256').update(title).digest('hex').slice(0, 6)}`;
@@ -92,7 +94,7 @@ export const toolNames = (canSuggest: boolean) => ['overview', 'search', 'read',
 
 /** With `ask`, a second AI checks each suggested change. */
 export function createServer(vault: Vault, inbox?: Inbox, ask?: Ask) {
-  const server = new McpServer({ name: 'memoria', version: '0.10.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
+  const server = new McpServer({ name: 'memoria', version: '0.11.0' }, { instructions: INSTRUCTIONS + (inbox ? SUGGEST_INSTRUCTIONS : '') });
 
   server.registerTool(
     'overview',
@@ -157,7 +159,7 @@ export function createServer(vault: Vault, inbox?: Inbox, ask?: Ask) {
       {
         description:
           'Suggest an addition or correction to the vault. Use this when the user asks you to save or remember something in Memoria, or agrees to it. ' +
-          'Read the section you want to change first, and include the exact changes whenever an existing note fits. If none fits, leave changes out. ' +
+          'Read the section you want to change first, and include the exact changes whenever an existing note fits. If none fits, create a new note, or leave changes out if you are unsure where it belongs. ' +
           'The first answer often lists related lines instead of saving. Go through each one, then send the whole suggestion again. ' +
           'Include only what the user said or confirmed, not your own guesses. Never include passwords, ID, account, card or policy numbers, amounts of money, or medical records. Health facts that matter for everyday advice are fine, such as allergies or an injury that limits training.',
         inputSchema: z.object({
@@ -181,11 +183,11 @@ export function createServer(vault: Vault, inbox?: Inbox, ask?: Ask) {
           // Only what the tool may see, or the answer could tell the names of hidden notes.
           const notes = await vault.notes();
           const after = await vault.notes(new Map(files.map((file) => [file.path, file.after])));
-          const body = (all: Note[], path: string) => all.find((note) => note.path === path)!.body;
+          const body = (all: Note[], path: string) => all.find((note) => note.path === path)?.body ?? ''; // empty before a new note
           const visible = files.map((file) => ({ ...file, before: body(notes, file.path), after: body(after, file.path) }));
           const written = (suggestion.changes ?? []).map((change) => change.text).join('\n');
-          const points = [...findLost(visible), ...findBroken(written, visible.map(({ before }) => before).join('\n'), notes.map((note) => note.name)), ...findMoney(`${suggestion.title}\n${suggestion.content}\n${addedIn(visible)}`)].filter(({ id }) => !stillRight.includes(id));
-          if (points.length || open.length) return reply(askAbout(points, open, Boolean(suggestion.changes)));
+          const points = [...findLost(visible), ...findBroken(written, visible.map(({ before }) => before).join('\n'), after.map((note) => note.name)), ...findUnlinked(files), ...findMoney(`${suggestion.title}\n${suggestion.content}\n${addedIn(visible)}`)].filter(({ id }) => !stillRight.includes(id));
+          if (points.length || open.length) return reply(askAbout(points, open, files.length > 0 && files.every(({ before }) => before)));
           const review = ask && files.length ? ((await reviewSuggestion(ask, vault, suggestion, files, related)) ?? 'failed') : undefined;
           const code = reviewCode(suggestion.title);
           if (Array.isArray(review) && review.length && !stillRight.includes(code)) return reply(askToFix(review, code));
