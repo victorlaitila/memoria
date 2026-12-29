@@ -301,7 +301,10 @@ function suggestion(item) {
     el('p', { className: 'quiet' }, [`From ${item.from}`, moment(item.created)].filter(Boolean).join(', ')),
     el('p', { className: 'said' }, inline(item.text, noteAddress, true)),
     problem && el('p', { className: 'notice problem' }, problem),
-    draft?.editing ? editor(item, draft) : [preview?.notes.map(sheet), preview?.warnings.map((text) => el('p', { className: 'notice' }, text)), el('div', { className: 'actions' }, buttons)]);
+    draft?.editing ? editor(item, draft) : [preview?.notes.map(sheet), preview?.warnings.map((text) => el('p', { className: 'notice' }, text)),
+      item.checked?.length > 0 && el('details', { className: 'quiet' }, el('summary', {}, `${item.from} checked ${plural(item.checked.length, 'related line')} that ${item.checked.length === 1 ? 'stays' : 'stay'} the same`),
+        item.checked.map(({ place, line }) => el('div', { className: 'line' }, el('div', {}, place, el('div', { className: 'quiet' }, inline(line.replace(/^\s*[-*+]\s+/, ''), noteAddress, true)))))),
+      el('div', { className: 'actions' }, buttons)]);
 }
 
 /** Notes that changed both on the Mac and online, where only the user can say which version is right. */

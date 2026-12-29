@@ -134,10 +134,11 @@ export class Vault {
   }
 
   // shortcut: rereads every allowed note per call, so edits show at once; cache by mtime when calls get slow
-  async notes(): Promise<Note[]> {
+  /** `instead` has other contents for some paths, to see the notes as they would be after a change. */
+  async notes(instead = new Map<string, string>()): Promise<Note[]> {
     const allowed = (await this.files.list()).filter((path) => this.isAllowed(path));
     const visible = new Set(allowed.map((path) => normalise(basename(path))));
-    return Promise.all(allowed.map(async (path) => parseNote(path, this.redact(await this.files.read(path), visible))));
+    return Promise.all(allowed.map(async (path) => parseNote(path, this.redact(instead.get(path) ?? (await this.files.read(path)), visible))));
   }
 }
 

@@ -16,7 +16,7 @@ export const words = (value: string) =>
   (value.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOPWORDS.has(w));
 
 /** 1 for the same word, 0.5 for a likely inflection (skill/skills, travel/travelling), otherwise 0. */
-function similarity(a: string, b: string) {
+export function similarity(a: string, b: string) {
   if (a === b) return 1;
   const [short, long] = a.length < b.length ? [a, b] : [b, a];
   return short.length >= 4 && long.length - short.length <= 4 && long.startsWith(short) ? 0.5 : 0;

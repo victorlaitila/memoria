@@ -3,7 +3,8 @@ import type { Change } from './changes.ts';
 import { localDate } from './dates.ts';
 import type { Files } from './files.ts';
 
-export type Suggestion = { title: string; content: string; note?: string; changes?: Change[] };
+/** `checked` has the related lines that the AI tool says are still right. */
+export type Suggestion = { title: string; content: string; note?: string; changes?: Change[]; checked?: { place: string; line: string }[] };
 
 const PREFIX = 'Suggestion - ';
 
@@ -29,7 +30,7 @@ export class Inbox {
     this.client = client;
   }
 
-  async add({ title, content, note, changes }: Suggestion): Promise<string> {
+  async add({ title, content, note, changes, checked }: Suggestion): Promise<string> {
     const waiting = (await waitingIn(this.files, this.folder)).length;
     if (waiting >= MAX_WAITING) throw new Error(`${waiting} suggestions are already waiting. The user has to review them first.`);
 
@@ -38,7 +39,7 @@ export class Inbox {
     const safeTitle = oneLine(title.normalize('NFC').replace(/[^\p{L}\p{N} -]+/gu, ' ')).slice(0, 80).trim() || 'Untitled';
     // The heading keeps its punctuation; only the file name has to do without.
     const shownTitle = oneLine(title.normalize('NFC').replace(/[^\p{L}\p{N} '’".,:&()/+-]+/gu, ' ')) || safeTitle;
-    const meta = stringify({ type: 'suggestion', status: 'unverified', from: this.client, created: now.toISOString(), ...(note && { for: oneLine(note) }), ...(changes && { changes }) });
+    const meta = stringify({ type: 'suggestion', status: 'unverified', from: this.client, created: now.toISOString(), ...(note && { for: oneLine(note) }), ...(changes && { changes }), ...(checked && { checked }) });
     // Quoted, so the text can't pass for metadata, headings or a reviewed note.
     const file = `---\n${meta}---\n\n# ${shownTitle}\n\nSuggested in a chat with ${this.client}. Not reviewed by the user.\n\n${quote(content.trim())}\n`;
 

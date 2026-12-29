@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
+import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema, type Change, type FileChange } from './changes.ts';
 import type { Connection } from './connections.ts';
 import { localDate } from './dates.ts';
@@ -11,9 +12,10 @@ import { waitingIn } from './suggestions.ts';
 import { frontmatterLength, normalise, sectionNames, type Note, type Vault } from './vault.ts';
 
 export type Preview = { version: string; warnings: string[]; notes: { name: string; path: string; rows: Row[]; metadata: Row[] }[] };
-export type Waiting = { id: string; title: string; from: string; created: string; text: string; note?: string; changes: Change[]; preview?: Preview; problem?: string };
+export type Waiting = { id: string; title: string; from: string; created: string; text: string; note?: string; changes: Change[]; checked?: { place: string; line: string }[]; preview?: Preview; problem?: string };
 
 const CONTEXT = 3;
+const checkedSchema = z.array(z.object({ place: z.string(), line: z.string() }));
 
 /** Line-by-line comparison, where unchanged lines far from a change are folded into one gap. */
 export function compare(before: string, after: string): Row[] {
@@ -89,19 +91,21 @@ export class Review {
       text: body.split('\n').filter((line) => line.startsWith('>')).map((line) => line.replace(/^> ?/, '')).join('\n'),
       note: data.for === undefined ? undefined : String(data.for),
       changes: changes?.success ? changes.data : [],
+      checked: checkedSchema.optional().catch(undefined).parse(data.checked),
       problem,
     };
   }
 
   private async work(id: string, changes: Change[]) {
-    const { from, created } = await this.load(id);
+    const { from, created, checked } = await this.load(id);
     const date = localDate();
     const suggested = Number.isNaN(Date.parse(created)) ? date : localDate(new Date(created));
     const files = await applyChanges(this.vault, changesSchema.parse(changes), { source: `Suggestion from ${from}, ${suggested}, approved by the user`, date });
-    return { from, files, preview: await this.describe(files) };
+    return { from, files, preview: await this.describe(files, Boolean(checked)) };
   }
 
-  private async describe(files: FileChange[]): Promise<Preview> {
+  /** `isChecked` means that the AI tool already went through the related lines. */
+  private async describe(files: FileChange[], isChecked: boolean): Promise<Preview> {
     const notes = await this.vault.notes();
     const known = new Set((await this.vault.allNames()).map(normalise));
     const warnings: string[] = [];
@@ -109,7 +113,7 @@ export class Review {
       const old = new Set(links(before));
       for (const link of new Set(links(after))) if (!old.has(link) && !known.has(normalise(link))) warnings.push(`Links to "${link}", which doesn't exist yet.`);
       const mentions = notes.filter((n) => !files.some((f) => f.path === n.path) && links(n.body).some((link) => normalise(link) === normalise(name))).map((n) => n.name);
-      if (mentions.length) warnings.push(`Other notes link to ${name}, check if they need the same update: ${mentions.join(', ')}.`);
+      if (mentions.length && !isChecked) warnings.push(`Other notes link to ${name}, check if they need the same update: ${mentions.join(', ')}.`);
     }
     return {
       // Approving sends this back, so what gets saved is what was on the screen.

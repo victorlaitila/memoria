@@ -1,6 +1,6 @@
 {
   "name": "memoria",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A local MCP server that gives AI tools limited access to a Markdown knowledge vault",
   "private": true,
   "type": "module",
@@ -12,7 +12,8 @@
     "dashboard": "node src/dashboard.ts",
     "test": "node --test",
     "typecheck": "tsc --noEmit",
-    "eval": "node eval/run.ts"
+    "eval": "node eval/run.ts",
+    "eval:suggest": "node eval/suggest.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",

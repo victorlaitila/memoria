@@ -26,8 +26,15 @@ const post = async (path: string, body: unknown, headers: Record<string, string>
   return { status: response.status, body: (await response.json()) as Preview & { error?: string } };
 };
 async function suggest(title: string, changes?: unknown[]) {
-  const result = await chat.callTool({ name: 'suggest', arguments: { title, content: `About ${title}`, ...(changes && { changes }) } });
-  return { error: result.isError === true, text: (result.content as { text: string }[])[0]!.text };
+  const stillRight: string[] = [];
+  for (;;) {
+    const result = await chat.callTool({ name: 'suggest', arguments: { title, content: `About ${title}`, stillRight, ...(changes && { changes }) } });
+    const { text } = (result.content as { text: string }[])[0]!;
+    const asked = text.startsWith('Not saved yet') ? [...text.matchAll(/^\[(\w+)\] /gm)].map((match) => match[1]!) : [];
+    if (!asked.length) return { error: result.isError === true, text };
+    assert.ok(!asked.some((id) => stillRight.includes(id)), text); // the same line is never asked about twice
+    stillRight.push(...asked);
+  }
 }
 const waiting = async (title: string) => (await state()).waiting.find((item) => item.title === title)!;
 async function approve(title: string) {
@@ -105,7 +112,8 @@ test('edits made in Obsidian are kept apart from approvals and survive an undo',
 
 test('approval stops if the note changed after it was shown', async () => {
   await suggest('Two pumps', [replace('- One pump', '- Two pumps')]);
-  const { id, changes, preview } = await waiting('Two pumps');
+  const { id, changes, preview, checked } = await waiting('Two pumps');
+  assert.deepEqual(checked, [{ place: 'Plant Watering Robot > Parts', line: '- One sensor' }]);
   const edited = (await note()).replace('One sensor', 'Three sensors');
   await writeFile(join(vault, ROBOT), edited);
   assert.equal((await post('/api/approve', { id, changes, version: preview!.version })).status, 409);

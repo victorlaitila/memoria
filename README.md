@@ -55,7 +55,7 @@ node src/index.ts --vault /path/to/vault --allow Career --suggest Inbox --client
 
 Each suggestion becomes a new file, marked as unverified, with the text quoted. The server never overwrites or deletes anything, and stops at 50 waiting suggestions. The folder can't be one that is also allowed for reading, so unreviewed suggestions never show up in answers.
 
-A suggestion can include exact changes: text to add to a section, or text to replace. They are checked first, so a chat gets an error if the section doesn't exist or the text doesn't match.
+A suggestion can include exact changes: text to add to a section, or text to replace. They are checked first, so a chat gets an error if the section doesn't exist or the text doesn't match. Memoria also looks for other lines that the change could make wrong. The chat has to correct each one or confirm that it is still right before the suggestion is saved.
 
 ### Review suggestions
 
@@ -103,9 +103,10 @@ Any folder of Markdown files works. Optional frontmatter adds `type`, `status`, 
 npm test
 npm run typecheck
 npm run eval
+npm run eval:suggest
 ```
 
-`npm run eval` checks whether search finds the right note for a list of questions. To use your own vault, keep the questions in `eval/questions.local.json`, which git ignores:
+`npm run eval:suggest` has a real AI save made-up news with Claude Code, which counts towards your usage limits. It then checks that nothing outdated is left in the notes. `npm run eval` checks whether search finds the right note for a list of questions. To use your own vault, keep the questions in `eval/questions.local.json`, which git ignores:
 
 ```bash
 npm run eval -- --vault /path/to/vault --allow Career eval/questions.local.json

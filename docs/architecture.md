@@ -50,7 +50,9 @@ sequenceDiagram
   AI->>M: search and read
   M-->>AI: matching sections, allowed folders only
   AI->>M: suggest, with an exact change if possible
-  M->>M: check that the change fits, save to the inbox
+  M-->>AI: not saved yet, these lines could now be wrong
+  AI->>M: suggest again, with those corrected or confirmed
+  M->>M: save to the inbox
   D-->>User: the note with the change marked
   User->>D: approve, edit or reject
   D->>M: approve this exact version
@@ -59,6 +61,7 @@ sequenceDiagram
 
 - If the note changed after the user saw it, nothing is saved and the new result is shown first.
 - If the AI couldn't say exactly where the text belongs, the user chooses the note and section.
+- Finding those lines is a word search (`src/related.ts`). Judging them is up to the AI, which knows the conversation.
 - Suggestions are never searchable, so unreviewed text can't come back as if it were a fact.
 
 ## Sync
@@ -99,17 +102,7 @@ Known limits:
 
 ## Decisions
 
-| Decision | Why | Instead of |
-|---|---|---|
-| Markdown files | Readable anywhere, no lock-in | A database as the original |
-| MCP | One server works with many AI tools | A plugin for each tool |
-| Small excerpts first, whole sections on request | Uses fewer tokens and shares less | Sending the whole vault |
-| Keyword search | Good enough for a small vault, nothing to maintain | Embeddings, which would mean an index and another service |
-| Suggestions with approval | A wrong change can't get in unnoticed | Letting the AI edit |
-| Cloudflare Worker and Durable Object | Free, no server to run, works when the Mac is off | A server at home, or a tunnel to the Mac (used first) |
-| The note work runs in the Durable Object | The free plan gives a Worker 10 ms per request, and search needs more | Doing everything in the Worker |
-| Cloudflare Access for the login | No own passwords to protect | Building a login |
-| Three-way sync | Works offline on both sides without overwriting | Last change wins |
+Why it is built this way, and what was rejected: [decisions](decisions.md).
 
 ## Not built yet
 

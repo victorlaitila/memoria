@@ -1,0 +1,78 @@
+# Decisions
+
+The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
+
+## 10. AI tools have to answer for related lines before a suggestion is saved
+
+*2026-12-29*
+
+- **Problem:** a suggestion could fit its place and still make another line wrong. In one real case, a line was replaced, and four other lines that were now outdated stayed.
+- **Decision:** when an AI tool sends a change, Memoria applies it in memory and looks for lines that mention the same things or are next to a replaced line. The tool has to change each of them or confirm that it is still right. Only then is the suggestion saved.
+- **Why:** the tool is still in the conversation, so it can fix the change or ask the user. A plain word search is enough to find candidates, because the tool judges them. In that real case it found every outdated line. In `npm run eval:suggest`, problems fell from 13 to at most 1 out of 32 checks, with two different models.
+- **Limit:** the AI can wrongly say that a line is still right, and a line about the same thing in completely different words can be missed.
+- **Rejected:** only warning the user when they approve, which leaves the work to them.
+
+## 9. The connected AI writes, a separate AI reviews
+
+*2026-12-29. The reviewer is not built yet.*
+
+- **Decision:** ChatGPT or Claude writes the suggestion. A model at Cloudflare reviews it before it reaches the inbox, and the tool gets one chance to fix what the reviewer finds. The reviewer only points out problems and never changes anything. If it fails or is slow, the suggestion is saved as not reviewed.
+- **Why:** the tool in the conversation knows what the user meant and can ask. A separate reviewer doesn't repeat the writer's mistakes as easily. Cloudflare already stores the notes, and its free amount is enough for this.
+- **Rejected:** letting the Cloudflare model write everything, which loses both the conversation and the independent review. It can still suit text typed straight into the dashboard later.
+
+## 8. Changes online to files like CLAUDE.md need a yes on the Mac
+
+*2026-12-28*
+
+- **Why:** AI tools on the Mac follow those files, so a break-in online could otherwise reach the Mac as instructions.
+
+## 7. Three-way sync, started by the Mac
+
+*2026-12-28*
+
+- **Decision:** the Mac remembers each note as it was when both sides last agreed, and compares both with that. Separate edits are combined, and real conflicts go to the user.
+- **Why:** both sides can be used while the other is off.
+- **Rejected:** the last change wins, which loses edits silently.
+
+## 6. Cloudflare Access for the owner's login
+
+*2026-12-28*
+
+- **Why:** no own passwords to protect. The Worker still checks the signed login and the email itself.
+- **Rejected:** building a login.
+
+## 5. Hosting on Cloudflare's free plan
+
+*2026-12-28*
+
+- **Decision:** a Worker checks who is asking, and a Durable Object with SQLite keeps the notes and does the work with them.
+- **Why:** free, no server to run, and it works while the Mac is off. Search needs more than the 10 ms a free Worker gets per request, so it runs in the Durable Object.
+- **Rejected:** a server at home, and a tunnel to the Mac, which was used first.
+- **Accepted:** the notes are not end-to-end encrypted, because search needs readable text.
+
+## 4. AI tools suggest, the user approves
+
+*2026-12-28*
+
+- **Why:** a chat can misunderstand or be misled by something it has read.
+- **Rejected:** letting AI tools edit notes. More automation may come later, when suggestions have proved reliable.
+
+## 3. Keyword search, no embeddings
+
+*2026-12-28*
+
+- **Why:** good enough for a small vault, with no index or extra service to maintain. `npm run eval` measures it, so this can be revisited with facts.
+
+## 2. MCP as the way in
+
+*2026-12-28*
+
+- **Why:** one server works with many AI tools. They get short excerpts first and read more only when needed, which saves tokens and shares less.
+- **Rejected:** a plugin for each tool, or giving a tool the whole vault.
+
+## 1. Markdown files are the original
+
+*2026-12-28*
+
+- **Why:** readable anywhere, also without Memoria.
+- **Rejected:** a database as the original.
