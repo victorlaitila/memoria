@@ -38,7 +38,10 @@ export async function report(root: string, access: Pick<Report, 'client' | 'allo
   };
   await mkdir(folder, { recursive: true }).catch(() => {});
   await writeFile(join(root, '.memoria/.gitignore'), '*\n').catch(() => {}); // not part of the notes or their history
-  current.used = await load(path).then((before) => before.used, () => undefined);
+  current.used = await load(path).then(
+    (before) => before.used,
+    () => undefined,
+  );
   await save();
   let queue = Promise.resolve();
   return () => {

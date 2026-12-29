@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findBroken, findLost, findMoney, findSecrets } from '../src/checks.ts';
+import type { Change } from '../src/changes.ts';
+import { findBroken, findLost, findMoney, findSecrets, findUnlinked } from '../src/checks.ts';
+import { linksIn, parseNote } from '../src/vault.ts';
 
-const change = (before: string, after: string) => [{ path: 'A/N.md', name: 'N', before: `---\nupdated: 2029-01-01\n---\n${before}`, after: `---\nupdated: 2030-01-01\n---\n${after}` }];
-const lost = (before: string, after: string) => findLost(change(before, after)).map(({ text }) => /\[\[.*?\]\]|"[^"]*"/.exec(text)![0]);
+const change = (before: string, after: string) => [
+  {
+    path: 'A/N.md',
+    name: 'N',
+    before: `---\nupdated: 2029-01-01\n---\n${before}`,
+    after: `---\nupdated: 2030-01-01\n---\n${after}`,
+  },
+];
+const lost = (before: string, after: string) =>
+  findLost(change(before, after)).map(({ text }) => /\[\[.*?\]\]|"[^"]*"/.exec(text)![0]);
 
 test('links and numbers that disappear are found', () => {
   assert.deepEqual(lost('- Goal: 120 g a day, from chicken.', '- Protein from tofu.'), ['"120"']);
@@ -21,19 +31,55 @@ test('new values, moved facts and list numbers are not lost', () => {
 });
 
 test('only new links to unknown notes are broken', () => {
-  assert.deepEqual(findBroken('[[Old gap]] [[plan#Now|x]] [[A/Plan]] [[Nowhere]]', '[[Old gap]]', ['Plan']).map(({ text }) => text), ['Links to "Nowhere", which doesn\'t exist yet.']);
+  assert.deepEqual(
+    findBroken('[[Old gap]] [[plan#Now|x]] [[A/Plan]] [[Nowhere]]', '[[Old gap]]', ['Plan']).map(({ text }) => text),
+    ['Links to "Nowhere", which doesn\'t exist yet.'],
+  );
+});
+
+test('links are read in every form that Obsidian writes', () => {
+  assert.deepEqual(
+    linksIn('[[Plan]] [[A/Plan]] [[Plan#Now|x]] | [[Plan\\|the plan]] | [[#Here]] [[]]'),
+    Array(4).fill('Plan'),
+  );
+});
+
+test('a new note needs a link from another note', () => {
+  const create: Change = { action: 'create', note: 'Birdhouse', text: 'About [[Birdhouse]].' };
+  const add: Change = { action: 'add', note: 'Home', text: 'Built a [[birdhouse]].' };
+  const notes = [parseNote('A/Birdhouse.md', 'About [[Birdhouse]].'), parseNote('A/Home.md', 'Tea.')];
+  assert.equal(findUnlinked([create], notes).length, 1);
+  assert.equal(findUnlinked([create, add], notes).length, 0);
+  assert.equal(findUnlinked([create], [...notes, parseNote('A/Old.md', 'Wants a [[A/Birdhouse]].')]).length, 0);
 });
 
 test('private details are recognised', () => {
   for (const [text, kind] of [
-    ['Visa 4111 1111 1111 1111', 'a card number'], ['FI21 1234 5600 0007 85', 'a bank account number'], ['131052-308T', 'a personal identity code'],
-    ['The password is hunter22', 'a password or code'], ['PIN: 4821', 'a password or code'], ['sk-abcdefghijklmnop1234', 'a key'], ['Passport number: XP1234567', 'an ID, account or policy number'],
-  ]) assert.ok(findSecrets(text!).includes(kind!), text);
-  for (const text of ['Order 4111 1111 1111 1112', 'Lived there 2027-03 to 2030-01-15.', 'The password is in a password manager.', 'Pinned 2030 goals: run 1000 km.', 'Has an insurance policy since 2028-01-01.', 'Uses GPT-5 and an iPhone 17.', 'https://example.com/a/123456789'])
+    ['Visa 4111 1111 1111 1111', 'a card number'],
+    ['FI21 1234 5600 0007 85', 'a bank account number'],
+    ['131052-308T', 'a personal identity code'],
+    ['The password is hunter22', 'a password or code'],
+    ['PIN: 4821', 'a password or code'],
+    ['sk-abcdefghijklmnop1234', 'a key'],
+    ['Passport number: XP1234567', 'an ID, account or policy number'],
+  ])
+    assert.ok(findSecrets(text!).includes(kind!), text);
+  for (const text of [
+    'Order 4111 1111 1111 1112',
+    'Lived there 2027-03 to 2030-01-15.',
+    'The password is in a password manager.',
+    'Pinned 2030 goals: run 1000 km.',
+    'Has an insurance policy since 2028-01-01.',
+    'Uses GPT-5 and an iPhone 17.',
+    'https://example.com/a/123456789',
+    'See https://example.com/skateboarding-in-helsinki and sk-something-much-longer.',
+  ])
     assert.deepEqual(findSecrets(text), [], text);
 });
 
 test('amounts of money are recognised', () => {
-  for (const text of ['5,000 €', '€5k', '3 450 euros', '$20', '100 USD']) assert.equal(findMoney(`Has ${text} left`).length, 1, text);
-  for (const text of ['Prefers the euro.', '3 trips to Europe', 'Runs 10 km', '2030 European tour']) assert.deepEqual(findMoney(text), [], text);
+  for (const text of ['5,000 €', '€5k', '3 450 euros', '$20', '100 USD'])
+    assert.equal(findMoney(`Has ${text} left`).length, 1, text);
+  for (const text of ['Prefers the euro.', '3 trips to Europe', 'Runs 10 km', '2030 European tour'])
+    assert.deepEqual(findMoney(text), [], text);
 });

@@ -1,15 +1,13 @@
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import * as z from 'zod';
 import { ChangeError } from './changes.ts';
 import { merge } from './diff.ts';
-import { isInstructions, type DiskFiles } from './files.ts';
+import { isInstructions, isNotePath, type DiskFiles } from './files.ts';
+import { hash } from './hash.ts';
 import type { GitHistory } from './history.ts';
+import { isSuggestion } from './suggestions.ts';
 import { frontmatterLength } from './vault.ts';
-
-export const hash = (content: string) => createHash('sha256').update(content).digest('hex');
-export const isSuggestion = (path: string) => path.split('/').at(-1)!.startsWith('Suggestion - ');
 
 /** `before` is the hash of the version being replaced, and null means that there is no such note. */
 export type RemoteChange = { path: string; before: string | null; content: string | null };
@@ -40,8 +38,12 @@ const MAX_DELETIONS = 5;
 /** Merges two versions of a note. Both sides update the date, so the later one is used. */
 function mergeNotes(base: string, mac: string, online: string) {
   const dated = (content: string) => /^updated:.*$/m.exec(content.slice(0, frontmatterLength(content)))?.[0];
-  const latest = [mac, online].flatMap((content) => dated(content) ?? []).sort().at(-1);
-  const same = (content: string) => (latest && dated(content) ? content.replace(dated(content)!, () => latest) : content);
+  const latest = [mac, online]
+    .flatMap((content) => dated(content) ?? [])
+    .sort()
+    .at(-1);
+  const same = (content: string) =>
+    latest && dated(content) ? content.replace(dated(content)!, () => latest) : content;
   return merge(same(base), same(mac), same(online));
 }
 
@@ -76,7 +78,8 @@ export class Sync {
           this.problem = undefined;
         },
         (error: unknown) => {
-          if (!(error instanceof ChangeError)) console.error('[memoria] sync:', error instanceof Error ? error.message : error);
+          if (!(error instanceof ChangeError))
+            console.error('[memoria] sync:', error instanceof Error ? error.message : error);
           this.problem = error instanceof ChangeError ? error.message : 'The sync failed. It tries again every minute.';
         },
       )
@@ -88,7 +91,12 @@ export class Sync {
   async resolve(chosen: { path: string; version: string }[], keep: Keep) {
     await this.running;
     const state = await this.load();
-    if (!state || chosen.some(({ path, version }) => !this.clashes.some((clash) => clash.path === path && clash.version === version))) {
+    if (
+      !state ||
+      chosen.some(
+        ({ path, version }) => !this.clashes.some((clash) => clash.path === path && clash.version === version),
+      )
+    ) {
       throw new ChangeError('This note has changed again. Check it once more.');
     }
     for (const { path, version } of chosen) state.decided[path] = { keep, version };
@@ -115,17 +123,35 @@ export class Sync {
     const earlier = await this.load();
     const state = earlier ?? { base: {}, decided: {}, held: [] };
     const hashes = await this.remote.hashes();
-    const isNew = Object.keys(hashes).filter((path) => state.base[path] === undefined || hash(state.base[path]) !== hashes[path]);
+    if (!Object.keys(hashes).every(isNotePath)) throw new Error('the online version has a path that is not for a note');
+    const isNew = Object.keys(hashes).filter(
+      (path) => state.base[path] === undefined || hash(state.base[path]) !== hashes[path],
+    );
     const fetched = isNew.length ? await this.remote.contents(isNew) : {};
-    if (isNew.some((path) => fetched[path] === undefined || hash(fetched[path]) !== hashes[path])) throw new ChangeError('The online notes changed during the sync. It tries again in a minute.');
+    if (isNew.some((path) => fetched[path] === undefined || hash(fetched[path]) !== hashes[path]))
+      throw new ChangeError('The online notes changed during the sync. It tries again in a minute.');
     await alone(() => this.combine(state, !earlier, hashes, fetched));
   }
 
-  private async combine(state: z.infer<typeof saved>, first: boolean, hashes: Record<string, string>, fetched: Record<string, string>) {
+  private async combine(
+    state: z.infer<typeof saved>,
+    first: boolean,
+    hashes: Record<string, string>,
+    fetched: Record<string, string>,
+  ) {
     const { base } = state;
-    const mac: Record<string, string> = Object.fromEntries(await Promise.all((await this.files.list()).map(async (path) => [path, await this.files.read(path)] as const)));
-    if (first && Object.keys(mac).length && Object.keys(hashes).length && Object.entries({ ...mac, ...fetched }).some(([path]) => mac[path] !== fetched[path])) {
-      throw new ChangeError('The Mac and the online version have different notes and have never been synced, so nothing was changed.');
+    const mac: Record<string, string> = Object.fromEntries(
+      await Promise.all((await this.files.list()).map(async (path) => [path, await this.files.read(path)] as const)),
+    );
+    if (
+      first &&
+      Object.keys(mac).length &&
+      Object.keys(hashes).length &&
+      Object.entries({ ...mac, ...fetched }).some(([path]) => mac[path] !== fetched[path])
+    ) {
+      throw new ChangeError(
+        'The Mac and the online version have different notes and have never been synced, so nothing was changed.',
+      );
     }
 
     type Step = { path: string; mac?: string; online?: string; wanted?: string; version: string; decided: boolean };
@@ -151,7 +177,8 @@ export class Sync {
       else if (isInstructions(path) && !first) clashes.push({ path, mac: here, online, version });
       else if (here === was) steps.push({ ...step, wanted: online });
       else {
-        const merged = was === undefined || here === undefined || online === undefined ? undefined : mergeNotes(was, here, online);
+        const merged =
+          was === undefined || here === undefined || online === undefined ? undefined : mergeNotes(was, here, online);
         if (merged === undefined) clashes.push({ path, mac: here, online, version });
         else steps.push({ ...step, wanted: merged });
       }
@@ -159,7 +186,9 @@ export class Sync {
 
     // A moved note is deleted in one place and appears in another, so it isn't lost.
     const added = new Set(steps.filter((step) => base[step.path] === undefined).map((step) => step.wanted));
-    const deletions = steps.filter((step) => step.wanted === undefined && !step.decided && !isSuggestion(step.path) && !added.has(base[step.path]));
+    const deletions = steps.filter(
+      (step) => step.wanted === undefined && !step.decided && !isSuggestion(step.path) && !added.has(base[step.path]),
+    );
     const held = new Set(state.held);
     const waiting = new Set(deletions.filter((step) => deletions.length > MAX_DELETIONS || held.has(step.path)));
     clashes.push(...[...waiting].map(({ path, mac, online, version }) => ({ path, mac, online, version })));
@@ -174,15 +203,23 @@ export class Sync {
 
     try {
       const push = ready.filter((step) => step.wanted !== step.online);
-      if (push.length) await this.remote.apply(push.map(({ path, wanted }) => ({ path, before: hashes[path] ?? null, content: wanted ?? null })));
+      if (push.length)
+        await this.remote.apply(
+          push.map(({ path, wanted }) => ({ path, before: hashes[path] ?? null, content: wanted ?? null })),
+        );
       push.filter((step) => step.wanted === step.mac).forEach(done);
 
-      const pull = ready.filter((step) => step.wanted !== step.mac).sort((a, b) => Number(a.wanted !== undefined) - Number(b.wanted !== undefined)); // deletions first, so a changed capital letter works
+      const pull = ready
+        .filter((step) => step.wanted !== step.mac)
+        .sort((a, b) => Number(a.wanted !== undefined) - Number(b.wanted !== undefined)); // deletions first, so a changed capital letter works
       if (pull.length) {
         await this.history.saveOtherEdits(); // so everything the sync replaces can be found again
         for (const step of pull) {
           // Obsidian may have saved the note a moment ago. Then it is compared again in the next round.
-          const now = await this.files.read(step.path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error; });
+          const now = await this.files.read(step.path).catch((error: NodeJS.ErrnoException) => {
+            if (error.code === 'ENOENT') return undefined;
+            throw error;
+          });
           if (now !== step.mac) continue;
           if (step.wanted === undefined) await this.files.remove(step.path);
           else await this.files.write(step.path, step.wanted);
@@ -203,6 +240,9 @@ export class OnlineRemote implements Remote {
   private readonly key: string;
 
   constructor(address: string, key: string) {
+    // The key goes along with every request.
+    if (!/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(address))
+      throw new Error('--sync needs an address that starts with https://.');
     this.address = address;
     this.key = key;
   }
@@ -211,14 +251,18 @@ export class OnlineRemote implements Remote {
     let response: Response;
     try {
       response = await fetch(`${this.address}/sync/${action}`, {
-        method: 'POST', body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30_000),
+        method: 'POST',
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30_000),
         headers: { authorization: `Bearer ${this.key}`, 'content-type': 'application/json' },
       });
     } catch {
       throw new ChangeError("The online version can't be reached. The sync tries again every minute.");
     }
     if (response.status === 401) throw new ChangeError("The online version doesn't accept this Mac's sync key.");
-    if (response.status === 409) throw new ChangeError('The online notes changed during the sync. It tries again in a minute.');
+    if (response.status === 409)
+      throw new ChangeError('The online notes changed during the sync. It tries again in a minute.');
     if (!response.ok) throw new Error(`the online version answered ${response.status} to ${action}`);
     return response.json();
   }
@@ -238,16 +282,23 @@ export class OnlineRemote implements Remote {
 
 const requests = {
   contents: z.object({ paths: z.array(z.string()) }),
-  apply: z.object({ changes: z.array(z.object({ path: z.string(), before: z.string().nullable(), content: z.string().nullable() })) }),
+  apply: z.object({
+    changes: z.array(z.object({ path: z.string(), before: z.string().nullable(), content: z.string().nullable() })),
+  }),
 };
 
 /** Answers the Mac's requests online. Whoever calls this has already checked the key. */
-export async function answerSync(remote: Remote, action: string, text: string): Promise<{ status: number; body: unknown }> {
+export async function answerSync(
+  remote: Remote,
+  action: string,
+  text: string,
+): Promise<{ status: number; body: unknown }> {
   try {
     const body: unknown = JSON.parse(text);
     if (action === 'hashes') return { status: 200, body: await remote.hashes() };
     if (action === 'contents') return { status: 200, body: await remote.contents(requests.contents.parse(body).paths) };
-    if (action === 'apply') return { status: 200, body: (await remote.apply(requests.apply.parse(body).changes)) ?? {} };
+    if (action === 'apply')
+      return { status: 200, body: (await remote.apply(requests.apply.parse(body).changes)) ?? {} };
     return { status: 404, body: {} };
   } catch (error) {
     if (error instanceof ChangeError) return { status: 409, body: {} };

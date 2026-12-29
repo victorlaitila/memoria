@@ -13,7 +13,14 @@ function light() {
   image.width = image.height = 128;
   const g = image.getContext('2d');
   const fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  for (const [at, alpha] of [[0, 1], [0.12, 0.62], [0.3, 0.22], [0.6, 0.05], [1, 0]]) fade.addColorStop(at, `rgb(${MINT} / ${alpha})`);
+  for (const [at, alpha] of [
+    [0, 1],
+    [0.12, 0.62],
+    [0.3, 0.22],
+    [0.6, 0.05],
+    [1, 0],
+  ])
+    fade.addColorStop(at, `rgb(${MINT} / ${alpha})`);
   g.fillStyle = fade;
   g.fillRect(0, 0, 128, 128);
   return image;
@@ -40,14 +47,22 @@ export function createNetwork(canvas) {
     signals = [];
     for (let row = -1; row * SPACING * 0.87 < height + SPACING; row++)
       for (let column = -1; column * SPACING < width + SPACING; column++)
-        points.push({ x: (column + (row % 2 ? 0.5 : 0)) * SPACING + around(), y: row * SPACING * 0.87 + around(), depth: random() ** 1.6, energy: 0, near: [] });
-    points.forEach((a, i) => points.slice(i + 1).forEach((b) => {
-      if (Math.hypot(a.x - b.x, a.y - b.y) > SPACING * 1.4 || random() < 0.24) return;
-      const edge = { a, b, energy: 0 };
-      edges.push(edge);
-      a.near.push({ edge, to: b });
-      b.near.push({ edge, to: a });
-    }));
+        points.push({
+          x: (column + (row % 2 ? 0.5 : 0)) * SPACING + around(),
+          y: row * SPACING * 0.87 + around(),
+          depth: random() ** 1.6,
+          energy: 0,
+          near: [],
+        });
+    points.forEach((a, i) =>
+      points.slice(i + 1).forEach((b) => {
+        if (Math.hypot(a.x - b.x, a.y - b.y) > SPACING * 1.4 || random() < 0.24) return;
+        const edge = { a, b, energy: 0 };
+        edges.push(edge);
+        a.near.push({ edge, to: b });
+        b.near.push({ edge, to: a });
+      }),
+    );
   }
 
   function send() {
@@ -69,7 +84,8 @@ export function createNetwork(canvas) {
     for (let i = 1; i < path.length; i++) {
       const [a, b] = [path[i - 1], path[i]];
       const length = Math.hypot(b.px - a.px, b.py - a.py);
-      if (distance <= length) return [a.px + ((b.px - a.px) * distance) / length, a.py + ((b.py - a.py) * distance) / length, i - 1];
+      if (distance <= length)
+        return [a.px + ((b.px - a.px) * distance) / length, a.py + ((b.py - a.py) * distance) / length, i - 1];
       distance -= length;
     }
     return [path.at(-1).px, path.at(-1).py, path.length - 1];
@@ -90,7 +106,8 @@ export function createNetwork(canvas) {
       const sway = 13 + 15 * p.depth;
       p.px = p.x + sway * (Math.sin(p.y * 0.0042 + time * 0.31) + 0.6 * Math.sin(p.x * 0.0061 - time * 0.23 + 1.7));
       p.py = p.y + sway * (Math.cos(p.x * 0.0038 - time * 0.27) + 0.6 * Math.sin(p.y * 0.0057 + time * 0.19 + 4.1));
-      const wave = Math.sin(p.x * 0.0034 + p.y * 0.0021 - time * 0.33) + Math.sin(p.y * 0.0046 - p.x * 0.0017 + time * 0.24 + 2);
+      const wave =
+        Math.sin(p.x * 0.0034 + p.y * 0.0021 - time * 0.33) + Math.sin(p.y * 0.0046 - p.x * 0.0017 + time * 0.24 + 2);
       p.lit = 0.16 + 0.84 * ((wave + 2) / 4) ** 2;
       p.energy *= Math.exp(-step * 1.3);
     }
@@ -162,5 +179,12 @@ export function createNetwork(canvas) {
   }).observe(canvas);
 
   let shown = 0; // at most 60 frames a second, also on faster screens
-  if (!still) requestAnimationFrame(function loop(now) { if (now - shown > 14) { shown = now; draw(now); } requestAnimationFrame(loop); });
+  if (!still)
+    requestAnimationFrame(function loop(now) {
+      if (now - shown > 14) {
+        shown = now;
+        draw(now);
+      }
+      requestAnimationFrame(loop);
+    });
 }

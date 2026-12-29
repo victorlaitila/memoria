@@ -7,35 +7,87 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 const base = process.argv[2] ?? 'http://localhost:4760';
 const redirect = 'https://example.com/callback';
-const json = async (response: Response) => { assert.ok(response.ok, `${response.status} ${await response.clone().text()}`); return response.json() as Promise<any>; };
+const json = async (response: Response) => {
+  assert.ok(response.ok, `${response.status} ${await response.clone().text()}`);
+  return response.json() as Promise<any>;
+};
 
 const refused = await fetch(`${base}/mcp`, { method: 'POST', body: '{}' });
 assert.equal(refused.status, 401);
 assert.match(refused.headers.get('www-authenticate') ?? '', /resource_metadata=/);
-assert.equal((await fetch(`${base}/mcp`, { method: 'POST', body: '{}', headers: { Authorization: 'Bearer made-up' } })).status, 401);
+assert.equal(
+  (await fetch(`${base}/mcp`, { method: 'POST', body: '{}', headers: { Authorization: 'Bearer made-up' } })).status,
+  401,
+);
 
 const server = await json(await fetch(`${base}/.well-known/oauth-authorization-server`));
 const online = Boolean(process.argv[2]);
 if (online) assert.equal(server.registration_endpoint, undefined);
-if (online) assert.equal((await fetch(`${base}/oauth/register`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } })).status, 404);
-const register = async (uri: string) => json(await fetch(server.registration_endpoint, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ client_name: 'Check <script>', redirect_uris: [uri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] }),
-}));
+if (online)
+  assert.equal(
+    (
+      await fetch(`${base}/oauth/register`, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'Content-Type': 'application/json' },
+      })
+    ).status,
+    404,
+  );
+const register = async (uri: string) =>
+  json(
+    await fetch(server.registration_endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Check <script>',
+        redirect_uris: [uri],
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'],
+      }),
+    }),
+  );
 const client = online ? { client_id: 'https://chatgpt.com/oauth/client.json' } : await register(redirect);
 const verifier = randomBytes(32).toString('base64url');
-const ask = (uri: string, id = client.client_id) => `${server.authorization_endpoint}?${new URLSearchParams({
-  response_type: 'code', client_id: id, redirect_uri: uri, scope: 'mcp offline_access', state: 's1', resource: `${base}/mcp`,
-  code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
-})}`;
+const ask = (uri: string, id = client.client_id) =>
+  `${server.authorization_endpoint}?${new URLSearchParams({
+    response_type: 'code',
+    client_id: id,
+    redirect_uri: uri,
+    scope: 'mcp offline_access',
+    state: 's1',
+    resource: `${base}/mcp`,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  })}`;
 const sync = (action: string, key?: string, body: object = {}) =>
-  fetch(`${base}/sync/${action}`, { method: 'POST', body: JSON.stringify(body), headers: key === undefined ? {} : { Authorization: `Bearer ${key}` } });
-for (const action of ['hashes', 'contents', 'apply']) for (const key of [undefined, '', 'x', 'A'.repeat(43), 'A'.repeat(44)]) assert.equal((await sync(action, key)).status, 401);
+  fetch(`${base}/sync/${action}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: key === undefined ? {} : { Authorization: `Bearer ${key}` },
+  });
+for (const action of ['hashes', 'contents', 'apply'])
+  for (const key of [undefined, '', 'x', 'A'.repeat(43), 'A'.repeat(44)])
+    assert.equal((await sync(action, key)).status, 401);
 assert.equal((await fetch(`${base}/apple-touch-icon.png`)).headers.get('content-type'), 'image/png');
 if (process.argv[2]) {
-  for (const [url, headers] of [ask(redirect), `${base}/app/`, `${base}/app/app.js`, `${base}/app/api/state`].flatMap((url) => [{}, { 'Cf-Access-Jwt-Assertion': 'made-up' }].map((headers) => [url, headers] as const))) {
-    const { status, headers: { location } } = await fetch(url, { redirect: 'manual', headers }).then((r) => ({ status: r.status, headers: { location: r.headers.get('location') ?? '' } }));
-    assert.ok(status === 403 || (status === 302 && new URL(location).hostname.endsWith('.cloudflareaccess.com')), `${url} ${status} ${location}`);
+  for (const [url, headers] of [ask(redirect), `${base}/app/`, `${base}/app/app.js`, `${base}/app/api/state`].flatMap(
+    (url) =>
+      ([{}, { 'Cf-Access-Jwt-Assertion': 'made-up' }] as Record<string, string>[]).map(
+        (headers) => [url, headers] as const,
+      ),
+  )) {
+    const {
+      status,
+      headers: { location },
+    } = await fetch(url, { redirect: 'manual', headers }).then((r) => ({
+      status: r.status,
+      headers: { location: r.headers.get('location') ?? '' },
+    }));
+    assert.ok(
+      status === 403 || (status === 302 && new URL(location).hostname.endsWith('.cloudflareaccess.com')),
+      `${url} ${status} ${location}`,
+    );
   }
   console.log('closed to anyone who is not logged in');
   process.exit();
@@ -45,22 +97,46 @@ if (process.argv[2]) {
 const team = 'http://localhost:4761';
 const [good, other] = await Promise.all([generateKeyPair('RS256'), generateKeyPair('RS256')]);
 const certs = { keys: [{ ...(await exportJWK(good.publicKey)), kid: 'k1', alg: 'RS256' }] };
-const access = createServer((_, response) => response.setHeader('Content-Type', 'application/json').end(JSON.stringify(certs))).listen(4761, '127.0.0.1');
+const access = createServer((_, response) =>
+  response.setHeader('Content-Type', 'application/json').end(JSON.stringify(certs)),
+).listen(4761, '127.0.0.1');
 const proof = (claims: object = {}, key = good.privateKey) =>
-  new SignJWT({ email: 'robin@example.com', iss: team, aud: ['memoria-test'], exp: Date.now() / 1000 + 60, ...claims }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).sign(key);
+  new SignJWT({ email: 'robin@example.com', iss: team, aud: ['memoria-test'], exp: Date.now() / 1000 + 60, ...claims })
+    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+    .sign(key);
 const login = { 'Cf-Access-Jwt-Assertion': await proof() };
 
 const unsigned = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${login['Cf-Access-Jwt-Assertion'].split('.')[1]}.`;
 const refusedProofs = {
-  none: '', 'made up': 'x.y.z', unsigned, 'wrong key': await proof({}, other.privateKey), 'someone else': await proof({ email: 'eve@example.com' }), 'no email': await proof({ email: undefined }),
-  'other app': await proof({ aud: ['other'] }), 'other team': await proof({ iss: 'https://evil.example' }), expired: await proof({ exp: Date.now() / 1000 - 60 }), 'no expiry': await proof({ exp: undefined }),
+  none: '',
+  'made up': 'x.y.z',
+  unsigned,
+  'wrong key': await proof({}, other.privateKey),
+  'someone else': await proof({ email: 'eve@example.com' }),
+  'no email': await proof({ email: undefined }),
+  'other app': await proof({ aud: ['other'] }),
+  'other team': await proof({ iss: 'https://evil.example' }),
+  expired: await proof({ exp: Date.now() / 1000 - 60 }),
+  'no expiry': await proof({ exp: undefined }),
 };
 for (const [name, value] of Object.entries(refusedProofs)) {
   for (const method of ['GET', 'POST']) {
-    const { status } = await fetch(ask(redirect), { method, headers: value ? { 'Cf-Access-Jwt-Assertion': value } : {}, ...(method === 'POST' && { body: new URLSearchParams({ decision: 'approve' }) }) });
+    const { status } = await fetch(ask(redirect), {
+      method,
+      headers: value ? { 'Cf-Access-Jwt-Assertion': value } : {},
+      ...(method === 'POST' && { body: new URLSearchParams({ decision: 'approve' }) }),
+    });
     assert.equal(status, 403, `${method} with login proof: ${name}`);
     for (const path of ['', 'app.js', 'index.html', 'api/state', 'api/edit', 'api/note']) {
-      const { status } = await fetch(`${base}/app/${path}`, { method, headers: { 'Content-Type': 'application/json', Origin: base, ...(value && { 'Cf-Access-Jwt-Assertion': value }) }, ...(method === 'POST' && { body: '{}' }) });
+      const { status } = await fetch(`${base}/app/${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: base,
+          ...(value && { 'Cf-Access-Jwt-Assertion': value }),
+        },
+        ...(method === 'POST' && { body: '{}' }),
+      });
       assert.equal(status, 403, `${method} /app/${path} with login proof: ${name}`);
     }
   }
@@ -79,13 +155,33 @@ const shown = await fetch(ask(redirect), { headers: login });
 const html = await shown.text();
 assert.ok(shown.ok && !html.includes('<script>'), html);
 const form = new URLSearchParams({ handle: /name="handle" value="([^"]+)"/.exec(html)![1]!, decision: 'approve' });
-const approve = (cookie: string) => fetch(ask(redirect), { method: 'POST', body: form, redirect: 'manual', headers: { ...login, Cookie: cookie, Origin: base } });
+const approve = (cookie: string) =>
+  fetch(ask(redirect), {
+    method: 'POST',
+    body: form,
+    redirect: 'manual',
+    headers: { ...login, Cookie: cookie, Origin: base },
+  });
 assert.equal((await approve('')).status, 400); // a forged approval from another browser
-const approved = await approve(shown.headers.getSetCookie().map((c) => c.split(';')[0]).join('; '));
+const approved = await approve(
+  shown.headers
+    .getSetCookie()
+    .map((c) => c.split(';')[0])
+    .join('; '),
+);
 assert.equal(approved.status, 302, await approved.text());
 const code = new URL(approved.headers.get('location')!).searchParams.get('code')!;
-const exchange = (fields: Record<string, string>) => fetch(server.token_endpoint, { method: 'POST', body: new URLSearchParams({ client_id: client.client_id, ...fields }) }).then(json);
-const first = await exchange({ grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier });
+const exchange = (fields: Record<string, string>) =>
+  fetch(server.token_endpoint, {
+    method: 'POST',
+    body: new URLSearchParams({ client_id: client.client_id, ...fields }),
+  }).then(json);
+const first = await exchange({
+  grant_type: 'authorization_code',
+  code,
+  redirect_uri: redirect,
+  code_verifier: verifier,
+});
 const { access_token } = await exchange({ grant_type: 'refresh_token', refresh_token: first.refresh_token });
 console.log('sign-in and renewal work');
 assert.equal((await sync('hashes', access_token)).status, 401); // ChatGPT's access doesn't open the sync
@@ -93,8 +189,15 @@ assert.equal((await sync('hashes', access_token)).status, 401); // ChatGPT's acc
 const call = async (method: string, params: object) => {
   const started = performance.now();
   const response = await fetch(`${base}/mcp`, {
-    method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18', 'x-memoria-client': 'ChatGPT' }, // it can't choose its name
+    method: 'POST',
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    headers: {
+      Authorization: `Bearer ${access_token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-06-18',
+      'x-memoria-client': 'ChatGPT',
+    }, // it can't choose its name
   });
   const text = await response.text();
   assert.ok(response.ok, `${response.status} ${text}`);
@@ -117,18 +220,39 @@ for (const [name, args, expected] of tools) {
   console.log(`${name}: works, ${times.join(' ')} ms including the network`);
 }
 // A change with a made-up detail, so the second AI has something to find. It has to say so once, and then let it through.
-const madeUp = { title: 'Rain', content: '"The robot now has a rain sensor."', changes: [{ action: 'add', note: 'Plant Watering Robot', section: 'Next steps', text: 'Has a rain sensor, bought in Oslo for the anniversary in 2019.' }], stillRight: [] as string[] };
+const madeUp = {
+  title: 'Rain',
+  content: '"The robot now has a rain sensor."',
+  changes: [
+    {
+      action: 'add',
+      note: 'Plant Watering Robot',
+      section: 'Next steps',
+      text: 'Has a rain sensor, bought in Oslo for the anniversary in 2019.',
+    },
+  ],
+  stillRight: [] as string[],
+};
 let held = 0;
 for (let tries = 0; ; tries++) {
   assert.ok(tries < 6);
   const { text, ms } = await call('tools/call', { name: 'suggest', arguments: madeUp });
-  if (text.includes('A second AI')) held++, console.log(`second AI: found the made-up detail in ${ms} ms`);
+  if (text.includes('A second AI')) (held++, console.log(`second AI: found the made-up detail in ${ms} ms`));
   if (text.includes('Saved the suggestion')) break;
   madeUp.stillRight.push(...[...text.matchAll(/\[(\w{6})\] |put (r\w{6}) /g)].map((match) => match[1] ?? match[2]!));
 }
 // The dashboard, with the suggestion that was just made.
 const app = async (path: string, body?: object, headers: object = {}) => {
-  const response = await fetch(`${base}/app/${path}`, body ? { method: 'POST', body: JSON.stringify(body), headers: { ...login, 'Content-Type': 'application/json', Origin: base, ...headers } } : { headers: login });
+  const response = await fetch(
+    `${base}/app/${path}`,
+    body
+      ? {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: { ...login, 'Content-Type': 'application/json', Origin: base, ...headers },
+        }
+      : { headers: login },
+  );
   return { status: response.status, headers: response.headers, text: await response.text() };
 };
 for (const file of ['', 'app.js', 'markdown.js', 'network.js', 'style.css', 'icon.svg']) {
@@ -136,7 +260,8 @@ for (const file of ['', 'app.js', 'markdown.js', 'network.js', 'style.css', 'ico
   assert.equal(status, 200, file);
   assert.match(headers.get('content-security-policy')!, /default-src 'none'/);
 }
-for (const outside of ['/app.js', '/index.html', '/api/state', '/icon.svg']) assert.equal((await fetch(base + outside, { headers: login })).status, 404, outside);
+for (const outside of ['/app.js', '/index.html', '/api/state', '/icon.svg'])
+  assert.equal((await fetch(base + outside, { headers: login })).status, 404, outside);
 const change = { action: 'add', note: 'Plant Watering Robot', section: 'Next steps', text: 'Paint it.' };
 assert.equal((await app('api/undo', { id: 'x' }, { Origin: 'https://evil.example' })).status, 403);
 assert.equal((await app('api/undo', { id: 'x' }, { 'Content-Type': 'text/plain' })).status, 403);
@@ -148,13 +273,22 @@ if (review === 'failed') console.log('second AI: NOT CHECKED, it gave no answer'
 else assert.ok(held === 1 && /Oslo/.test(review.join()), `${held} ${review}`);
 const waiting = all.filter((item: { title: string }) => item.title !== 'Rain');
 assert.ok(connections[0].used && connections[0].sees.length === 54, JSON.stringify(connections));
-assert.deepEqual(connections.map((connection: { client: string }) => connection.client), ['Check']);
+assert.deepEqual(
+  connections.map((connection: { client: string }) => connection.client),
+  ['Check'],
+);
 assert.equal(waiting.at(-1).from, 'Check');
 const { id } = waiting.at(-1);
 const { version } = JSON.parse((await app('api/preview', { id, changes: [change] })).text);
 assert.equal((await app('api/approve', { id, changes: [change], version })).status, 200);
-assert.match((await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text, /Paint it\./);
+assert.match(
+  (await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text,
+  /Paint it\./,
+);
 assert.equal((await app('api/undo', { id: (await state()).history[0].id })).status, 200);
-assert.doesNotMatch((await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text, /Paint it\./);
+assert.doesNotMatch(
+  (await call('tools/call', { name: 'read', arguments: { note: 'Plant Watering Robot' } })).text,
+  /Paint it\./,
+);
 console.log('dashboard: works, and an approved change reaches the AI tool until it is undone');
 access.close();

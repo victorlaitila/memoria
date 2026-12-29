@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { suite, test } from 'node:test';
@@ -11,23 +11,23 @@ import { GitHistory, type History } from '../src/history.ts';
 import { Review } from '../src/review.ts';
 import { Inbox } from '../src/suggestions.ts';
 import { Vault, WholeVault } from '../src/vault.ts';
+import { copyFixtures, FIXTURES } from './fixtures.ts';
 import { sqlStore } from './sql.ts';
 
-const DEMO = join(import.meta.dirname, '../demo-vault');
 const ROBOT = 'Projects/Plant Watering Robot.md';
 const CAREER = 'Career/Career Overview.md';
 
 const stores: Record<string, () => Promise<{ files: Files; history: History; close?: () => Promise<void> }>> = {
   'files and git': async () => {
     const root = await mkdtemp(join(tmpdir(), 'memoria-store-'));
-    await cp(DEMO, root, { recursive: true });
+    await copyFixtures(root);
     await mkdir(join(root, 'Inbox'));
     execFileSync('git', ['init', '--quiet'], { cwd: root });
     return { files: new DiskFiles(root), history: new GitHistory(root), close: () => rm(root, { recursive: true }) };
   },
   database: async () => {
     const store = sqlStore();
-    const demo = new DiskFiles(DEMO);
+    const demo = new DiskFiles(FIXTURES);
     for (const path of await demo.list()) assert.ok(await store.create(path, await demo.read(path)));
     return { files: store, history: store };
   },
@@ -40,7 +40,13 @@ for (const [name, open] of Object.entries(stores)) {
 
     async function start() {
       const { files, history, close } = await open();
-      const review = new Review(new Vault(files, ['Projects', 'Career']), new WholeVault(files, 'Inbox'), 'Inbox', history, async () => []);
+      const review = new Review(
+        new Vault(files, ['Projects', 'Career']),
+        new WholeVault(files, 'Inbox'),
+        'Inbox',
+        history,
+        async () => [],
+      );
       const inbox = new Inbox(files, 'Inbox', 'Test');
       const approve = async (changes: Change[], title = 'A change') => {
         await inbox.add({ title, content: 'Said so.', changes });
@@ -54,13 +60,25 @@ for (const [name, open] of Object.entries(stores)) {
     test('an approved suggestion changes the notes, is listed, and can be undone', async () => {
       const { files, review, approve, close } = await start();
       const before = await Promise.all([ROBOT, CAREER].map((path) => files.read(path)));
-      const item = await approve([add('Plant Watering Robot', 'Next steps', '- Paint it.'), add('Career Overview', 'Experience', '- Built a robot.')], "Robot's paint");
-      assert.deepEqual({ ...item, id: '', date: '' }, { id: '', date: '', title: "Robot's paint", from: 'Test', paths: [CAREER, ROBOT], undone: false });
+      const item = await approve(
+        [
+          add('Plant Watering Robot', 'Next steps', '- Paint it.'),
+          add('Career Overview', 'Experience', '- Built a robot.'),
+        ],
+        "Robot's paint",
+      );
+      assert.deepEqual(
+        { ...item, id: '', date: '' },
+        { id: '', date: '', title: "Robot's paint", from: 'Test', paths: [CAREER, ROBOT], undone: false },
+      );
       assert.match(await files.read(ROBOT), /- Paint it\./);
       const { waiting, history } = await review.state();
       assert.deepEqual([waiting.length, history.length], [0, 1]);
       const change = await review.change(item.id);
-      assert.deepEqual(change.notes.map((n) => n.rows.filter((row) => row.kind === 'add' && row.text).map((row) => row.text)), [['- Built a robot.'], ['- Paint it.']]);
+      assert.deepEqual(
+        change.notes.map((n) => n.rows.filter((row) => row.kind === 'add' && row.text).map((row) => row.text)),
+        [['- Built a robot.'], ['- Paint it.']],
+      );
 
       await review.undo(item.id);
       assert.deepEqual(await Promise.all([ROBOT, CAREER].map((path) => files.read(path))), before);
@@ -78,7 +96,9 @@ for (const [name, open] of Object.entries(stores)) {
       const text = await files.read(ROBOT);
       assert.ok(!text.includes('First text.') && text.includes('- Second text.'));
 
-      await approve([{ action: 'replace', note: 'Plant Watering Robot', replaces: '- Second text.', text: '- Third text.' }]);
+      await approve([
+        { action: 'replace', note: 'Plant Watering Robot', replaces: '- Second text.', text: '- Third text.' },
+      ]);
       const now = await files.read(ROBOT);
       await assert.rejects(review.undo(second.id), /changed since then/);
       assert.equal(await files.read(ROBOT), now);
@@ -88,13 +108,30 @@ for (const [name, open] of Object.entries(stores)) {
     test('a new note is saved with its links, and undo removes it unless it was used since', async () => {
       const { files, review, inbox, approve, close } = await start();
       const before = await files.read(CAREER);
-      const create = (note: string): Change => ({ action: 'create', note, folder: 'projects', text: `# ${note}\n\nA house for birds.\n\n## Plans\n\n- Paint it.` });
-      const item = await approve([create('Birdhouse'), add('Career Overview', 'Experience', '- Builds a [[Birdhouse]].')]);
+      const create = (note: string): Change => ({
+        action: 'create',
+        note,
+        folder: 'projects',
+        text: `# ${note}\n\nA house for birds.\n\n## Plans\n\n- Paint it.`,
+      });
+      const item = await approve([
+        create('Birdhouse'),
+        add('Career Overview', 'Experience', '- Builds a [[Birdhouse]].'),
+      ]);
       const path = 'Projects/Birdhouse.md';
       assert.deepEqual(item.paths, [CAREER, path]);
       const text = await files.read(path);
-      assert.match(text, /^---\ntype: project\nstatus: confirmed\nsources:\n  - Suggestion from Test, [\d-]+, approved by the user\ncreated: [\d-]+\nupdated: [\d-]+\n---\n\n# Birdhouse\n\nA house for birds\.\n\n## Plans\n\n- Paint it\.\n$/);
-      assert.deepEqual((await review.change(item.id)).notes.map((n) => [n.name, n.isNew]), [['Career Overview', false], ['Birdhouse', true]]);
+      assert.match(
+        text,
+        /^---\ntype: project\nstatus: confirmed\nsources:\n  - Suggestion from Test, [\d-]+, approved by the user\ncreated: [\d-]+\nupdated: [\d-]+\n---\n\n# Birdhouse\n\nA house for birds\.\n\n## Plans\n\n- Paint it\.\n$/,
+      );
+      assert.deepEqual(
+        (await review.change(item.id)).notes.map((n) => [n.name, n.isNew]),
+        [
+          ['Career Overview', false],
+          ['Birdhouse', true],
+        ],
+      );
       await review.undo(item.id);
       assert.ok(!(await files.list()).includes(path));
       assert.equal(await files.read(CAREER), before);
@@ -114,10 +151,52 @@ for (const [name, open] of Object.entries(stores)) {
     test('a new note that cannot be saved leaves nothing behind', async () => {
       const { files, history, close } = await start();
       const taken = await files.read(ROBOT);
-      const all = [{ path: 'Projects/New.md', name: 'New', before: '', after: 'New' }, { path: ROBOT, name: 'Robot', before: '', after: 'Overwritten' }];
+      const all = [
+        { path: 'Projects/New.md', name: 'New', before: '', after: 'New' },
+        { path: ROBOT, name: 'Robot', before: '', after: 'Overwritten' },
+      ];
       await assert.rejects(history.save(all, { kind: 'approved', title: 'x', from: 'x' }));
       assert.equal(await files.read(ROBOT), taken);
       assert.ok(!(await files.list()).includes('Projects/New.md'));
+      await close?.();
+    });
+
+    test('a note without headings can be added to, and keeps its source and date', async () => {
+      const { files, approve, close } = await start();
+      const cases = [
+        ['sources: []\nupdated:', /sources: \["Suggestion [^\n]*"\]\nupdated: 20/],
+        [
+          'sources: ["[[A]]"]\nupdated: 2020-01-01',
+          /sources: \["\[\[A\]\]", "Suggestion [^\n]*"\]\nupdated: 20[2-9][1-9]/,
+        ],
+        ['sources:\n- A\nupdated:', /sources:\n- "Suggestion [^\n]*"\n- A\nupdated: 20/],
+        ['sources:\nupdated:', /sources:\n  - "Suggestion [^\n]*"\nupdated: 20/],
+      ] as const;
+      for (const [i, [meta, expected]] of cases.entries()) {
+        await files.create(`Projects/Short ${i}.md`, `---\n${meta}\n---\n\n# Short ${i}\n\nOne line.\n`);
+        await approve([{ action: 'add', note: `Short ${i}`, text: 'Another.' }]);
+        const text = await files.read(`Projects/Short ${i}.md`);
+        assert.match(text, expected);
+        assert.ok(text.endsWith('One line.\n\nAnother.\n'), text);
+      }
+      await close?.();
+    });
+
+    test('empty notes and unusual names can be edited, shown and undone', async () => {
+      const { files, review, close } = await start();
+      for (const [path, before] of [
+        ['Projects/Empty.md', ''],
+        ['Projects/About "X" ä.md', 'Old.\n'],
+      ] as const) {
+        await files.create(path, before);
+        await review.edit(path, 'New.', (await review.note(path)).version);
+        assert.equal(await files.read(path), 'New.\n');
+        const { id, paths } = (await review.state()).history[0]!;
+        assert.deepEqual(paths, [path]);
+        assert.equal((await review.change(id)).notes[0]!.path, path);
+        await review.undo(id);
+        if (before) assert.equal(await files.read(path), before);
+      }
       await close?.();
     });
 
@@ -153,7 +232,9 @@ test('the database saves all notes of a change or none', async () => {
   await store.create('a.md', 'a');
   await store.create('b.md', 'b');
   const file = (path: string, before: string) => ({ path, name: path, before, after: 'new' });
-  await assert.rejects(store.save([file('a.md', 'a'), file('b.md', 'something else')], { kind: 'edited', title: '', from: '' }));
+  await assert.rejects(
+    store.save([file('a.md', 'a'), file('b.md', 'something else')], { kind: 'edited', title: '', from: '' }),
+  );
   assert.deepEqual([await store.read('a.md'), await store.read('b.md'), (await store.recent()).length], ['a', 'b', 0]);
 });
 

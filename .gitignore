@@ -3,3 +3,5 @@ node_modules
 *.log
 # Questions about a real vault are personal
 eval/*.local.json
+# Personal settings of Claude Code
+.claude/settings.local.json

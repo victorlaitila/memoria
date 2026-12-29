@@ -12,10 +12,12 @@ export interface Files {
 }
 
 /** Whether `list` could return this path. Checked before writing to a path that came from somewhere else. */
-export const isNotePath = (path: string) => path.endsWith('.md') && !/[\\\0]/.test(path) && path.split('/').every((part) => part && !part.startsWith('.'));
+export const isNotePath = (path: string) =>
+  path.endsWith('.md') && !/[\\\0]/.test(path) && path.split('/').every((part) => part && !part.startsWith('.'));
 
 /** AI tools on the Mac follow these files. Suggestions can't create them, and a change from the online version always needs the user's yes. */
-export const isInstructions = (path: string) => /^(CLAUDE|AGENTS|GEMINI)(\.local)?\.md$/i.test(path.split('/').at(-1)!);
+export const isInstructions = (path: string) =>
+  /^(CLAUDE|AGENTS|GEMINI)(\.local)?\.md$/iu.test(path.split('/').at(-1)!);
 
 export class DiskFiles implements Files {
   readonly root: string;

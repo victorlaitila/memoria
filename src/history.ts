@@ -35,14 +35,26 @@ export class GitHistory implements History {
 
   private async git(...args: string[]) {
     // Fixed settings, so the user's own git hooks, signing and identity don't get involved.
-    const settings = ['user.name=Memoria', 'user.email=memoria@localhost', 'commit.gpgsign=false', 'core.hooksPath=/dev/null', 'core.quotePath=false', 'core.autocrlf=false'];
-    const { stdout } = await run('git', [...settings.flatMap((s) => ['-c', s]), ...args], { cwd: this.root, maxBuffer: 20_000_000 });
+    const settings = [
+      'user.name=Memoria',
+      'user.email=memoria@localhost',
+      'commit.gpgsign=false',
+      'core.hooksPath=/dev/null',
+      'core.quotePath=false',
+      'core.autocrlf=false',
+    ];
+    const { stdout } = await run('git', [...settings.flatMap((s) => ['-c', s]), ...args], {
+      cwd: this.root,
+      maxBuffer: 20_000_000,
+      env: { ...process.env, GIT_LITERAL_PATHSPECS: '1' }, // a note called "*" means only that note
+    });
     return stdout;
   }
 
   async check() {
     const top = await this.git('rev-parse', '--show-prefix').catch(() => undefined);
-    if (top === undefined || top.trim()) throw new Error('The vault has no version history of its own. Run "git init" in the vault folder first.');
+    if (top === undefined || top.trim())
+      throw new Error('The vault has no version history of its own. Run "git init" in the vault folder first.');
   }
 
   /** Saves edits made elsewhere, such as in Obsidian, so an approval contains only what was approved. */
@@ -55,10 +67,11 @@ export class GitHistory implements History {
     await this.saveOtherEdits();
     const paths = files.map((file) => file.path);
     const disk = new DiskFiles(this.root);
+    const known = await disk.list(); // an existing note can also be empty
     const created: string[] = [];
     try {
       for (const { path, before, after } of files) {
-        if (before) await disk.write(path, after);
+        if (before || kind === 'edited') await disk.write(path, after);
         else if (await disk.create(path, after)) created.push(path);
         else throw new ChangeError(`There already is a note at ${path}.`);
       }
@@ -68,7 +81,7 @@ export class GitHistory implements History {
     } catch (error) {
       await this.git('reset', '--quiet', '--', ...paths);
       for (const path of created) await disk.remove(path);
-      const existing = files.filter((file) => file.before).map((file) => file.path);
+      const existing = paths.filter((path) => !created.includes(path) && known.includes(path));
       if (existing.length) await this.git('checkout', '--quiet', 'HEAD', '--', ...existing);
       throw error;
     }
@@ -77,9 +90,22 @@ export class GitHistory implements History {
   async recent(): Promise<HistoryItem[]> {
     if (!(await this.git('rev-parse', '--verify', '--quiet', 'HEAD').catch(() => ''))) return [];
     // shortcut: an undo older than the last 100 approvals and undos is not recognised, page through the log when that matters
-    const log = await this.git('log', '-100', '-E', `--grep=^(${APPROVED}|${EDITED}|${UNDID})`, '--name-only', '--format=%x1e%H%x1f%aI%x1f%s%x1f%b%x1f');
-    const entries = log.split('\x1e').slice(1).map((entry) => entry.split('\x1f'));
-    const undone = new Set(entries.flatMap(([, , , body]) => [...body!.matchAll(/^Undoes: ([0-9a-f]+)$/gm)].map((m) => m[1])));
+    const log = await this.git(
+      'log',
+      '-100',
+      '-E',
+      `--grep=^(${APPROVED}|${EDITED}|${UNDID})`,
+      '--name-only',
+      '-z', // or git puts quotes around unusual names
+      '--format=%x1e%H%x1f%aI%x1f%s%x1f%b%x1f',
+    );
+    const entries = log
+      .split('\x1e')
+      .slice(1)
+      .map((entry) => entry.split('\x1f'));
+    const undone = new Set(
+      entries.flatMap(([, , , body]) => [...body!.matchAll(/^Undoes: ([0-9a-f]+)$/gm)].map((m) => m[1])),
+    );
     return entries
       .filter(([, , subject]) => subject!.startsWith(APPROVED) || subject!.startsWith(EDITED))
       .slice(0, 20)
@@ -88,7 +114,7 @@ export class GitHistory implements History {
         title: subject!.startsWith(EDITED) ? 'Your edit' : subject!.slice(APPROVED.length),
         date: date!,
         from: /^From: (.*)$/m.exec(body!)?.[1] ?? '',
-        paths: files!.trim().split('\n'),
+        paths: files!.replace(/^\0\n/, '').split('\0').filter(Boolean),
         undone: undone.has(id),
       }));
   }
@@ -113,7 +139,9 @@ export class GitHistory implements History {
       await this.git('revert', '--no-commit', id);
     } catch {
       await this.git('revert', '--abort').catch(() => {});
-      throw new ChangeError('This text has changed since then. Undo the newer change first, or edit the note yourself.');
+      throw new ChangeError(
+        'This text has changed since then. Undo the newer change first, or edit the note yourself.',
+      );
     }
     await this.git('commit', '--quiet', '--allow-empty', '-m', `Undid: ${item.title}`, '-m', UNDID + id);
   }

@@ -16,8 +16,7 @@ Record every important decision about the app in [docs/decisions.md](docs/decisi
 ## Checks
 
 ```bash
-npm test && npm run typecheck
-cd cloud && npm run dev   # then, in another terminal: node check.ts
+npm run format && npm run typecheck && npm test
 ```
 
-Before anything goes online, `cloud/check.ts` has to pass locally. Afterwards, run it with the online address to check that the version is closed to others.
+To put a change online, follow the `release` skill. It tests the online version locally first, and afterwards checks that it is closed to others.

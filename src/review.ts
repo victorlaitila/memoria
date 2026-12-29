@@ -1,39 +1,47 @@
-import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import * as z from 'zod';
-import { applyChanges, ChangeError, changesSchema, type Change, type FileChange } from './changes.ts';
-import { addedIn, findBroken, findLost, findMoney, findSecrets, linksIn as links } from './checks.ts';
+import { applyChanges, ChangeError, changesSchema, withDate, type Change, type FileChange } from './changes.ts';
+import { addedIn, findBroken, findLost, findMoney, findSecrets } from './checks.ts';
 import type { Connection } from './connections.ts';
 import { localDate } from './dates.ts';
-import { diff, type Row } from './diff.ts';
+import { compare, type Row } from './diff.ts';
+import { hash } from './hash.ts';
 import type { History } from './history.ts';
 import { search } from './search.ts';
 import type { Keep, Sync } from './sync.ts';
 import { waitingIn } from './suggestions.ts';
-import { frontmatterLength, normalise, sectionNames, type Note, type Vault } from './vault.ts';
+import { frontmatterLength, linkName, linksIn, normalise, sectionNames, type Note, type Vault } from './vault.ts';
 
-export type Preview = { version: string; warnings: string[]; notes: { name: string; path: string; isNew: boolean; rows: Row[]; metadata: Row[] }[] };
-export type Waiting = { id: string; title: string; from: string; created: string; text: string; note?: string; changes: Change[]; checked?: { place: string; line: string }[]; review?: string[] | 'failed'; preview?: Preview; problem?: string };
+export type Preview = {
+  version: string;
+  warnings: string[];
+  notes: { name: string; path: string; isNew: boolean; rows: Row[]; metadata: Row[] }[];
+};
+export type Waiting = {
+  id: string;
+  title: string;
+  from: string;
+  created: string;
+  text: string;
+  note?: string;
+  changes: Change[];
+  checked?: { place: string; line: string }[];
+  review?: string[] | 'failed';
+  preview?: Preview;
+  problem?: string;
+};
 
-const CONTEXT = 3;
 const checkedSchema = z.array(z.object({ place: z.string(), line: z.string() }));
 const reviewSchema = z.union([z.literal('failed'), z.array(z.string())]);
-
-/** Line-by-line comparison, where unchanged lines far from a change are folded into one gap. */
-export function compare(before: string, after: string, context = CONTEXT): Row[] {
-  const rows = diff(before, after);
-  const near = (index: number) => rows.slice(Math.max(0, index - context), index + context + 1).some((row) => row.kind !== 'same');
-  return rows.flatMap((row, index) => (near(index) ? [row] : near(index + 1) || (index === rows.length - 1 && rows.length > 1) ? [{ kind: 'gap' as const, text: '' }] : []));
-}
 
 const parts = (content: string) => {
   const text = content.replaceAll('\r\n', '\n');
   const length = frontmatterLength(text);
   return { meta: text.slice(0, length), body: text.slice(length) };
 };
-const changedOnly = (rows: Row[]) => rows.filter((row) => (row.kind === 'add' || row.kind === 'remove') && row.text && row.text !== '---');
+const changedOnly = (rows: Row[]) =>
+  rows.filter((row) => (row.kind === 'add' || row.kind === 'remove') && row.text && row.text !== '---');
 
-const fingerprint = (content: string) => createHash('sha256').update(content).digest('hex');
 const marked = ({ name, path, before, after }: FileChange) => ({
   name,
   path,
@@ -52,7 +60,14 @@ export class Review {
   private queue: Promise<unknown> = Promise.resolve();
 
   /** `vault` holds the notes that approved suggestions may change, `reader` everything the user can read. */
-  constructor(vault: Vault, reader: Vault, folder: string, history: History, connections: (notes: Note[]) => Promise<Connection[]>, sync?: Sync) {
+  constructor(
+    vault: Vault,
+    reader: Vault,
+    folder: string,
+    history: History,
+    connections: (notes: Note[]) => Promise<Connection[]>,
+    sync?: Sync,
+  ) {
     this.sync = sync;
     this.vault = vault;
     this.reader = reader;
@@ -84,13 +99,18 @@ export class Review {
       problem = 'The details of this suggestion could not be read.';
     }
     const changes = data.changes === undefined ? undefined : changesSchema.safeParse(data.changes);
-    if (changes && !changes.success) problem = 'The exact change in this suggestion is not valid. Write it yourself below.';
+    if (changes && !changes.success)
+      problem = 'The exact change in this suggestion is not valid. Write it yourself below.';
     return {
       id,
       title: /^# (.*)$/m.exec(body)?.[1] ?? id.replace(/\.md$/, ''),
       from: String(data.from ?? 'Unknown'),
       created: String(data.created ?? ''),
-      text: body.split('\n').filter((line) => line.startsWith('>')).map((line) => line.replace(/^> ?/, '')).join('\n'),
+      text: body
+        .split('\n')
+        .filter((line) => line.startsWith('>'))
+        .map((line) => line.replace(/^> ?/, ''))
+        .join('\n'),
       note: data.for === undefined ? undefined : String(data.for),
       changes: changes?.success ? changes.data : [],
       checked: checkedSchema.optional().catch(undefined).parse(data.checked),
@@ -103,7 +123,10 @@ export class Review {
     const { from, created, checked } = await this.load(id);
     const date = localDate();
     const suggested = Number.isNaN(Date.parse(created)) ? date : localDate(new Date(created));
-    const files = await applyChanges(this.vault, changesSchema.parse(changes), { source: `Suggestion from ${from}, ${suggested}, approved by the user`, date });
+    const files = await applyChanges(this.vault, changesSchema.parse(changes), {
+      source: `Suggestion from ${from}, ${suggested}, approved by the user`,
+      date,
+    });
     return { from, files, preview: await this.describe(files, Boolean(checked)) };
   }
 
@@ -116,16 +139,31 @@ export class Review {
     const warnings = [
       ...findSecrets(added).map((kind) => `This looks like ${kind}. Don't approve it unless that is wrong.`),
       // The AI tool wasn't told, because the other note can be one that it may not see.
-      ...files.filter(({ before, name }) => !before && taken.has(normalise(name))).map(({ name }) => `Another note is already called "${name}". Links could lead to the wrong one.`),
-      ...[...findMoney(added), ...files.flatMap(({ before, after }) => findBroken(after, before, [...names, ...files.map((file) => file.name)])), ...findLost(files)].map(({ text }) => text),
+      ...files
+        .filter(({ before, name }) => !before && taken.has(normalise(name)))
+        .map(({ name }) => `Another note is already called "${name}". Links could lead to the wrong one.`),
+      ...[
+        ...findMoney(added),
+        ...files.flatMap(({ before, after }) =>
+          findBroken(after, before, [...names, ...files.map((file) => file.name)]),
+        ),
+        ...findLost(files),
+      ].map(({ text }) => text),
     ];
     for (const { name } of files) {
-      const mentions = notes.filter((n) => !files.some((f) => f.path === n.path) && links(n.body).some((link) => normalise(link) === normalise(name))).map((n) => n.name);
-      if (mentions.length && !isChecked) warnings.push(`Other notes link to ${name}, check if they need the same update: ${mentions.join(', ')}.`);
+      const mentions = notes
+        .filter(
+          (n) =>
+            !files.some((f) => f.path === n.path) &&
+            linksIn(n.body).some((link) => normalise(link) === normalise(name)),
+        )
+        .map((n) => n.name);
+      if (mentions.length && !isChecked)
+        warnings.push(`Other notes link to ${name}, check if they need the same update: ${mentions.join(', ')}.`);
     }
     return {
       // Approving sends this back, so what gets saved is what was on the screen.
-      version: fingerprint(JSON.stringify(files)),
+      version: hash(JSON.stringify(files)),
       warnings,
       notes: files.map(marked),
     };
@@ -158,9 +196,21 @@ export class Review {
       updated: n.updated,
       editable: this.vault.isAllowed(n.path),
       sections: sectionNames(n),
-      links: [...new Set([...links(n.body), ...[...n.related, ...n.sources].map((link) => link.split(/[|#]/)[0]!)].flatMap((link) => names.get(normalise(link.split('/').at(-1)!)) ?? []))],
+      links: [
+        ...new Set(
+          [...linksIn(n.body), ...[...n.related, ...n.sources].map(linkName)].flatMap(
+            (link) => names.get(normalise(link)) ?? [],
+          ),
+        ),
+      ],
     }));
-    return { waiting, notes, connections: await this.connections(all), history: await this.history.recent(), sync: this.syncState() };
+    return {
+      waiting,
+      notes,
+      connections: await this.connections(all),
+      history: await this.history.recent(),
+      sync: this.syncState(),
+    };
   }
 
   private syncState() {
@@ -187,7 +237,7 @@ export class Review {
     const note = (await this.reader.notes()).find((n) => n.path === path);
     if (!note) throw new ChangeError('This note is no longer in the knowledge bank.');
     const content = await this.reader.files.read(path);
-    return { path, text: parts(content).body.trim(), version: fingerprint(content) };
+    return { path, text: parts(content).body.trim(), version: hash(content) };
   }
 
   /** Saves the user's own edit. The metadata stays as it is, except for the date. */
@@ -196,14 +246,20 @@ export class Review {
       const note = (await this.reader.notes()).find((n) => n.path === path);
       if (!note) throw new ChangeError('This note is no longer in the knowledge bank.');
       const before = await this.reader.files.read(path);
-      if (fingerprint(before) !== version) throw new ChangeError('This note was changed somewhere else while you were editing. Copy your text, cancel, and edit the new version.');
+      if (hash(before) !== version)
+        throw new ChangeError(
+          'This note was changed somewhere else while you were editing. Copy your text, cancel, and edit the new version.',
+        );
       const { meta, body } = parts(before);
       const wanted = text.replaceAll('\r\n', '\n').trim();
       if (!wanted) throw new ChangeError("A note can't be empty.");
       if (wanted === body.trim()) return;
       const [, start, end] = /^(\s*)[\s\S]*?(\s*)$/.exec(body)!;
-      const after = meta.replace(/^updated:.*$/m, `updated: ${localDate()}`) + start + wanted + (end || '\n');
-      await this.history.save([{ path, name: note.name, before, after: before.includes('\r\n') ? after.replaceAll('\n', '\r\n') : after }], { kind: 'edited', title: note.name, from: '' });
+      const after = withDate(meta, localDate()) + start + wanted + (end || '\n');
+      await this.history.save(
+        [{ path, name: note.name, before, after: before.includes('\r\n') ? after.replaceAll('\n', '\r\n') : after }],
+        { kind: 'edited', title: note.name, from: '' },
+      );
     });
   }
 
@@ -214,7 +270,11 @@ export class Review {
   }
 
   async search(query: string) {
-    return search(await this.reader.notes(), query, 16).map(({ note, section, excerpt }) => ({ path: note.path, section: section.path.join(' > '), excerpt }));
+    return search(await this.reader.notes(), query, 16).map(({ note, section, excerpt }) => ({
+      path: note.path,
+      section: section.path.join(' > '),
+      excerpt,
+    }));
   }
 
   async preview(id: string, changes: Change[]) {
@@ -225,7 +285,8 @@ export class Review {
     return this.inOrder(async () => {
       const { title } = await this.load(id);
       const { from, files, preview } = await this.work(id, changes);
-      if (preview.version !== version) throw new ChangeError('The note has changed since you opened this. Check the change again.');
+      if (preview.version !== version)
+        throw new ChangeError('The note has changed since you opened this. Check the change again.');
       await this.history.save(files, { kind: 'approved', title, from });
       await this.vault.files.remove(`${this.folder}/${id}`);
     });

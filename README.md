@@ -1,114 +1,73 @@
 # Memoria
 
-An MCP server that gives AI tools access to a personal knowledge vault made of Markdown files. The AI finds and reads only the parts it needs, instead of loading everything.
+**A private memory that ChatGPT, Claude and other AI tools share, and that only you can change.**
 
-- **The files are the source of truth.** On your computer there is no database and no index, so edits show up immediately.
-- **You choose what each tool can see.** Access is limited to the folders and notes you list, and nothing is available by default.
-- **Answers show how reliable they are.** Results include each note's status and sources, and flag sections with open questions.
-- **AI tools can't change your notes.** Access is read-only by default. If you switch it on, chats can suggest exact changes, and only you can approve them.
+AI tools forget who you are between chats, or keep their own scattered memories that you can't check. Memoria keeps one knowledge bank about you in plain Markdown. Any connected AI tool can look things up in it. When you tell a chat something new, the tool suggests an exact change, and you approve it on your phone or computer.
 
-## Tools
+![The inbox, where a suggested change is marked in two notes](docs/images/inbox.png)
 
-| Tool | Returns |
-|---|---|
-| `overview` | A short map of the available notes |
-| `search` | The best matching sections, as short excerpts with status and sources |
-| `read` | One note, or one section of it |
-| `suggest` | Saves a suggested addition or correction to the inbox. Off by default |
+## Two parts
 
-## Use it
+| | What it is | Where |
+|---|---|---|
+| **The app** | The MCP server, the dashboard, the sync and the checks | This repository |
+| **The vault** | The notes themselves: career, projects, preferences and plans | Private. Never in this repository |
 
-Requires Node.js 24 or later, which runs the TypeScript directly, so there is no build step.
+The app works with any folder of Markdown files. All names and notes in this repository are made up, for the tests.
+
+## What it does
+
+- **Finds only what is needed.** AI tools get short excerpts through [MCP](https://modelcontextprotocol.io) and read more only if they have to, which saves tokens and shares less.
+- **Limits what each tool sees.** Access is a list of folders. Links to other notes are shown as `[hidden note]`.
+- **Never lets an AI change a note.** Tools can only suggest. Approving, editing and undoing happen in the dashboard.
+- **Makes suggestions safe to approve.** See below.
+- **Works on the phone too.** It runs on a Mac, and on Cloudflare's free plan for phones and web chats. The two sync, and combine edits made on both sides.
+
+## How a suggestion is checked
+
+An AI often updates one line and leaves three others that now contradict it. So before a suggestion reaches the inbox:
+
+1. **Related lines:** Memoria finds other lines that the news could make wrong. The AI has to correct or confirm each one.
+2. **Exact checks:** plain code looks for lost links and numbers, broken links and amounts of money. Anything that looks like a password or an account number is refused.
+3. **A second AI:** a separate model gives a verdict on every line, and the first AI gets one chance to fix what it finds.
+
+The test for this gives a real AI made-up news, approves every suggestion without a look, and then searches the notes for mistakes. An early version without these checks left 13 mistakes in 32 checks. Now 1 to 3 remain in 48, in three runs with two models, even without the second AI.
+
+## How it is built
+
+```mermaid
+flowchart LR
+  chat[ChatGPT, Claude] -->|read and suggest| online[Online version<br>Cloudflare]
+  code[Claude Code] -->|read and suggest| mac[Mac version]
+  mac <-->|sync| online
+  mac --- vault[(Private vault<br>Markdown and git)]
+  you[You] -->|approve, edit, undo| mac & online
+```
+
+TypeScript on Node.js without a build step, a dashboard in plain HTML, CSS and JavaScript, and a Cloudflare Worker with a Durable Object. The Mac and the online version share the same code, and there are three runtime dependencies on the Mac and two more online.
+
+- [Architecture](docs/architecture.md): the parts, the flows and the security
+- [Decisions](docs/decisions.md): what was chosen, why, and what was rejected
+- [Setup](docs/setup.md): how to run it with your own notes
+
+## Try it
+
+Needs Node.js 24. This connects Claude Code to the made-up notes from the tests, with read-only access to two folders:
 
 ```bash
 npm install
+claude mcp add memoria -- node "$PWD/src/index.ts" --vault "$PWD/test/fixtures/vault" --allow Career --allow Projects
 ```
 
-For Claude Code, using the made-up demo vault:
+Then ask: *"What is my notice period, according to Memoria?"*
+
+## Tests
 
 ```bash
-claude mcp add memoria --scope user -- node "$PWD/src/index.ts" --vault "$PWD/demo-vault" --allow Career --allow Projects
+npm test                 # the app
+npm run eval:search      # does search find the right note?
+npm run eval:suggest     # does a real AI leave the notes correct? Uses Claude Code
+npm run eval:review      # does the second AI find known mistakes? Uses Cloudflare
 ```
 
-For apps that use an `mcp.json` file, such as LM Studio:
-
-```json
-{
-  "mcpServers": {
-    "memoria": {
-      "command": "node",
-      "args": ["/path/to/memoria/src/index.ts", "--vault", "/path/to/vault", "--allow", "Career"]
-    }
-  }
-}
-```
-
-`--allow` takes a folder or a single note, relative to the vault, and can be repeated. The server refuses to start if an entry matches nothing. Connect the same vault twice with different lists to give two tools different access.
-
-### Let chats suggest updates
-
-Add `--suggest <folder> --client <name>` to switch on the `suggest` tool:
-
-```bash
-node src/index.ts --vault /path/to/vault --allow Career --suggest Inbox --client ChatGPT
-```
-
-Each suggestion becomes a new file, marked as unverified, with the text quoted. The server never overwrites or deletes anything, and stops at 50 waiting suggestions. The folder can't be one that is also allowed for reading, so unreviewed suggestions never show up in answers.
-
-A suggestion can include exact changes: text to add to a section, text to replace, or a whole new note. They are checked first, so a chat gets an error if the section doesn't exist or the text doesn't match. Memoria also looks for other lines that the change could make wrong. The chat has to correct each one or confirm that it is still right before the suggestion is saved. The same goes for links and numbers that would disappear, links to notes that don't exist, and amounts of money. Anything that looks like a password or a card, account, ID or policy number is refused. In the online version, a second AI at Cloudflare then checks the result, and the approval screen shows what it found.
-
-### Review suggestions
-
-The dashboard has four places. Home shows what is new, Notes has every folder and a search, Connections shows what each AI tool can see and do (give each one a name with `--client`), and Inbox has the suggestions, with each change marked in the note itself. You can read the whole vault here, except the inbox folder, but approved suggestions can only change the folders you pass with `--allow`. You can approve, edit or reject it, and undo it later. Every note also has an Edit button for changing it yourself. Approved changes and your own edits are listed in the Inbox, and each one opens to show what it changed.
-
-```bash
-cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore
-npm run dashboard -- --vault /path/to/vault --allow Career --inbox Inbox
-```
-
-Then open http://localhost:4747. The vault needs its own git repository, because every approval and edit is saved as a version. Edits you made elsewhere are saved separately first. Without the `.gitignore` line, rejected suggestions would stay in the history.
-
-On a Mac, `mac/build.sh` with the same options builds `~/Applications/Memoria.app`. Opening the app starts the dashboard, quitting it stops the dashboard, and it opens in the background when you log in.
-
-If a note changes between showing and approving, nothing is saved and you see the new result first. The dashboard only accepts connections from the same computer. It can't create, rename or delete notes, and the metadata at the top of a note is only changed for the date.
-
-Treat suggestions as untrusted: a chat can misunderstand you, or be influenced by a web page it has read.
-
-## Online version
-
-`cloud/` runs the same code on Cloudflare's free plan, so it works while the Mac is off. The notes and their history are in a Durable Object's database.
-
-- AI tools connect to `/mcp` with OAuth. Only the owner can approve a connection.
-- The dashboard is at `/app/`. Cloudflare Access protects `/app` and `/authorize`, and the Worker checks the login and the owner's email again.
-- The Mac syncs once a minute while the dashboard runs with `--sync <address>`, using a key that only it has. Changes to different parts of a note are combined. If both sides changed the same text, many notes disappear at once, or instructions such as `CLAUDE.md` change online, the user chooses in the Inbox on the Mac.
-
-Settings are in `cloud/.dev.vars.example`. `cloud/check.ts` tests the whole version locally, and that an online one is closed to others.
-
-For how the parts work together and why, see [the architecture](docs/architecture.md).
-
-## Vault format
-
-Any folder of Markdown files works. Optional frontmatter adds `type`, `status`, `updated`, `sources`, `aliases` and `tags`. Notes with `type: source` rank below the notes built from them.
-
-## Limits
-
-- Whatever the AI reads is sent to that AI's provider, unless the model runs locally.
-- The allow list covers this server only. A tool with its own access to your files can still open the vault directly.
-- Wikilinks to notes that aren't allowed are shown as `[hidden note]`. Names written as plain text are not hidden.
-- Search matches keywords, not meaning, and works best in the language of the notes.
-
-## Development
-
-```bash
-npm test
-npm run typecheck
-npm run eval
-npm run eval:suggest
-npm run eval:review
-```
-
-`npm run eval:suggest` has a real AI save made-up news with Claude Code, which counts towards your usage limits. It then checks that nothing outdated is left in the notes. `npm run eval:review` tests the second AI with known mistakes. It uses the free daily amount at Cloudflare, and suggestions are not checked when that runs out. `npm run eval` checks whether search finds the right note for a list of questions. To use your own vault, keep the questions in `eval/questions.local.json`, which git ignores:
-
-```bash
-npm run eval -- --vault /path/to/vault --allow Career eval/questions.local.json
-```
+This is a personal project, built with Claude Code. The [decision log](docs/decisions.md) shows the thinking behind it.

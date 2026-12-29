@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "notes": "node make-notes.ts",
+    "predev": "npm run notes",
     "dev": "wrangler dev --port 4760 --ip 127.0.0.1",
     "deploy": "wrangler deploy --secrets-file .settings"
   },

@@ -8,13 +8,21 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 // different notes found. Tokens are estimated as characters / 4, for the search result plus the top section.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { vault: { type: 'string', default: 'demo-vault' }, allow: { type: 'string', multiple: true, default: ['Career', 'Projects'] } },
+  options: {
+    vault: { type: 'string', default: join(import.meta.dirname, '../test/fixtures/vault') },
+    allow: { type: 'string', multiple: true, default: ['Career', 'Projects'] },
+  },
 });
-const file = positionals[0] ?? 'eval/demo-questions.json';
+const file = positionals[0] ?? join(import.meta.dirname, 'questions.json');
 const questions: { question: string; note: string }[] = JSON.parse(await readFile(file, 'utf8'));
 
 const client = new Client({ name: 'eval', version: '1.0.0' });
-const args = [join(import.meta.dirname, '../src/index.ts'), '--vault', values.vault, ...values.allow.flatMap((a) => ['--allow', a])];
+const args = [
+  join(import.meta.dirname, '../src/index.ts'),
+  '--vault',
+  values.vault,
+  ...values.allow.flatMap((a) => ['--allow', a]),
+];
 await client.connect(new StdioClientTransport({ command: process.execPath, args, stderr: 'inherit' }));
 const call = async (name: string, input: Record<string, unknown>) =>
   ((await client.callTool({ name, arguments: input })).content as { text: string }[]).map((c) => c.text).join('\n');
@@ -33,9 +41,13 @@ for (const { question, note } of questions) {
   if (ok) passed++;
   most = Math.max(most, tokens);
   total += tokens;
-  console.log(`${ok ? 'ok  ' : 'MISS'} rank ${rank || '-'}  ~${String(tokens).padStart(4)} tokens  ${question}${ok ? '' : `  (wanted ${note}; got ${names.slice(0, 3).join(', ') || 'nothing'})`}`);
+  console.log(
+    `${ok ? 'ok  ' : 'MISS'} rank ${rank || '-'}  ~${String(tokens).padStart(4)} tokens  ${question}${ok ? '' : `  (wanted ${note}; got ${names.slice(0, 3).join(', ') || 'nothing'})`}`,
+  );
 }
 const overview = Math.ceil((await call('overview', {})).length / 4);
-console.log(`\n${passed}/${questions.length} found in the first three notes. Average ~${Math.round(total / questions.length)} tokens, most ~${most}. Overview ~${overview}.`);
+console.log(
+  `\n${passed}/${questions.length} found in the first three notes. Average ~${Math.round(total / questions.length)} tokens, most ~${most}. Overview ~${overview}.`,
+);
 await client.close();
 if (passed < questions.length) process.exitCode = 1;

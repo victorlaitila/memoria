@@ -1,6 +1,6 @@
 # Architecture
 
-Memoria lets AI tools use a private vault of Markdown notes without being able to change it. This page explains the parts, the main flows and why it is built this way. For setup, see the [README](../README.md).
+Memoria lets AI tools use a private vault of Markdown notes without being able to change it. This page explains the parts, the main flows and why it is built this way. For setup, see [setup](setup.md).
 
 ## The rules everything follows
 
@@ -66,6 +66,8 @@ sequenceDiagram
 - If the note changed after the user saw it, nothing is saved and the new result is shown first.
 - If the AI couldn't say exactly where the text belongs, the user chooses the note and section.
 - Finding those lines is a word search (`src/related.ts`). Judging them is up to the AI, which knows the conversation.
+- Links to hidden notes are locked. A change can't touch them, and a guess about what they say gets the same answer whether it is right or wrong.
+- New notes are shown line by line like other changes, with link addresses, so nothing in them is out of sight.
 - A new note goes in a folder that the AI can already see. Memoria writes its metadata, and undoing removes it, unless something was written in it since.
 - Exact checks (`src/checks.ts`) find links and numbers that disappear, links that lead nowhere, and amounts of money. The AI has to fix or confirm them, and the approval screen shows what is left. Passwords and card, account, ID and policy numbers are refused before anything is saved.
 - The second AI (`src/reviewer.ts`) looks for outdated lines, contradictions and made-up details. It runs only in the online version, sees the changed notes and the related lines without the names of hidden notes, and can't change anything. If it doesn't answer, the suggestion is saved and marked as not checked.
@@ -113,6 +115,6 @@ Why it is built this way, and what was rejected: [decisions](decisions.md).
 
 ## Not built yet
 
-- Creating, renaming and deleting notes in the dashboard
+- Renaming and deleting notes in the dashboard, and creating them without a suggestion
 - Different access for different AI tools online: they all share one list of folders
 - One model that turns plain-text suggestions into exact changes

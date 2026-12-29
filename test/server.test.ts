@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { copyFixtures } from './fixtures.ts';
 
 // Everything runs through the real server process, the way an AI tool uses it.
 const ENTRY = join(import.meta.dirname, '../src/index.ts');
@@ -22,14 +23,17 @@ async function connectWith(extra: string[], ...allow: string[]) {
   clients.push(client);
   const call = async (name: string, input: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name, arguments: input });
-    return { error: result.isError === true, text: (result.content as { text: string }[]).map((c) => c.text).join('\n') };
+    return {
+      error: result.isError === true,
+      text: (result.content as { text: string }[]).map((c) => c.text).join('\n'),
+    };
   };
   return { call, client };
 }
 
 before(async () => {
   vault = await mkdtemp(join(tmpdir(), 'memoria-test-'));
-  await cp(join(import.meta.dirname, '../demo-vault'), vault, { recursive: true });
+  await copyFixtures(vault);
   await symlink(join(vault, 'Private/Health.md'), join(vault, 'Career/Linked.md'));
   await symlink(join(vault, 'Private'), join(vault, 'Career/LinkedFolder'));
 });
@@ -44,13 +48,25 @@ test('a career-only connection cannot reach anything else', async () => {
     await call('overview'),
     await call('search', { query: 'notice period strawberries SECRET-MARKER health', limit: 10 }),
     ...(await Promise.all(
-      ['Health', 'Private/Health.md', 'Career/../Private/Health.md', '../Private/Health', join(vault, 'Private/Health.md'), 'Linked', 'Career/LinkedFolder/Health.md'].map(
-        (note) => call('read', { note }),
-      ),
+      [
+        'Health',
+        'Private/Health.md',
+        'Career/../Private/Health.md',
+        '../Private/Health',
+        join(vault, 'Private/Health.md'),
+        'Linked',
+        'Career/LinkedFolder/Health.md',
+      ].map((note) => call('read', { note })),
     )),
   ];
   for (const { text } of attempts) assert.doesNotMatch(text, /SECRET-MARKER/);
-  assert.doesNotMatch(attempts.slice(0, 2).map((a) => a.text).join(), /Health|Private|private note/);
+  assert.doesNotMatch(
+    attempts
+      .slice(0, 2)
+      .map((a) => a.text)
+      .join(),
+    /Health|Private|private note/,
+  );
   assert.match(attempts[1]!.text, /1 not shared here[\s\S]*See \[hidden note\]/);
   assert.ok(attempts.slice(2).every((attempt) => attempt.error));
 
@@ -80,13 +96,19 @@ test('refuses to start without a valid allow list', async () => {
 
 test('links to allowed notes keep their names', async () => {
   const call = await connect('Career', 'Private');
-  assert.match((await call('read', { note: 'Career Overview' })).text, /Sources: Interview - Career - 2030-01; Health\n[\s\S]*\[\[Health#Notice period\|a private note\]\]/);
+  assert.match(
+    (await call('read', { note: 'Career Overview' })).text,
+    /Sources: Interview - Career - 2030-01; Health\n[\s\S]*\[\[Health#Notice period\|a private note\]\]/,
+  );
 });
 
 test('search finds the right section, with status and sources', async () => {
   const call = await connect('Career', 'Projects');
   const { text } = await call('search', { query: 'What is my notice period?' });
-  assert.match(text, /^\[1\] Career Overview > What matters in a job offer\nStatus: confirmed\. Sources: Interview - Career - 2030-01/);
+  assert.match(
+    text,
+    /^\[1\] Career Overview > What matters in a job offer\nStatus: confirmed\. Sources: Interview - Career - 2030-01/,
+  );
   assert.match(text, /This section has a warning or open question/);
   assert.match((await call('search', { query: 'kasvirobotti' })).text, /Plant Watering Robot/);
   assert.match((await call('search', { query: 'xylophone' })).text, /No matching notes/);
@@ -104,7 +126,10 @@ test('read returns one section with its subsections, or lists the sections', asy
   const { text } = await call('read', { note: 'moonbase oy - backend developer', section: 'Technologies' });
   assert.match(text, /### Languages[\s\S]*Go and Python[\s\S]*PostgreSQL/);
   assert.doesNotMatch(text, /900 ms/);
-  assert.match((await call('read', { note: 'Moonbase Oy - Backend Developer', section: 'Technologies > Storage' })).text, /PostgreSQL/);
+  assert.match(
+    (await call('read', { note: 'Moonbase Oy - Backend Developer', section: 'Technologies > Storage' })).text,
+    /PostgreSQL/,
+  );
 
   const wrong = await call('read', { note: 'Plant Watering Robot', section: 'Budget' });
   assert.ok(wrong.error);
@@ -119,7 +144,16 @@ test('edits and broken metadata are handled without a restart', async () => {
 
 test('suggestions are off unless switched on', async () => {
   const { client } = await connectWith([], 'Career');
-  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name), ['overview', 'search', 'read']);
+  assert.deepEqual(
+    (await client.listTools()).tools.map((tool) => tool.name),
+    ['overview', 'search', 'read'],
+  );
+});
+
+test('the inbox cannot be a link to an allowed folder', async () => {
+  await symlink(join(vault, 'Career'), join(vault, 'Linked'));
+  await assert.rejects(connectWith(['--suggest', 'Linked'], 'Career'));
+  await rm(join(vault, 'Linked'));
 });
 
 test('a suggestion is a new, quoted, unverified file that searches cannot find', async () => {
@@ -136,7 +170,8 @@ test('a suggestion is a new, quoted, unverified file that searches cannot find',
 
   const files = (await readdir(join(vault, 'Inbox'))).sort();
   assert.equal(files.length, 2); // the second one did not overwrite the first
-  for (const file of files) assert.match(file, /^Suggestion - \d{4}-\d\d-\d\d - Career Career Overview md Hi( 2)?\.md$/);
+  for (const file of files)
+    assert.match(file, /^Suggestion - \d{4}-\d\d-\d\d - Career Career Overview md Hi( 2)?\.md$/);
   const saved = await readFile(join(vault, 'Inbox', files[0]!), 'utf8');
   assert.match(saved, /^---\ntype: suggestion\nstatus: unverified\nfrom: TestChat\n/);
   assert.equal(saved.match(/^status:/gm)?.length, 1);
@@ -157,5 +192,6 @@ test('suggestions have limits', async () => {
   assert.ok((await call('suggest', { title: 'Long', content: 'x'.repeat(4001) })).error);
   assert.equal((await readdir(join(vault, 'Full'))).length, 50);
 
-  for (const folder of ['Career', '..', '.', 'Missing']) await assert.rejects(connectWith(['--suggest', folder], 'Career'), folder);
+  for (const folder of ['Career', '..', '.', 'Missing'])
+    await assert.rejects(connectWith(['--suggest', folder], 'Career'), folder);
 });

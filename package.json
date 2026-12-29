@@ -1,7 +1,7 @@
 {
   "name": "memoria",
-  "version": "0.11.0",
-  "description": "A local MCP server that gives AI tools limited access to a Markdown knowledge vault",
+  "version": "0.12.0",
+  "description": "A private memory that AI tools share, and that only the user can change",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,9 @@
     "dashboard": "node src/dashboard.ts",
     "test": "node --test",
     "typecheck": "tsc --noEmit",
-    "eval": "node eval/run.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "eval:search": "node eval/search.ts",
     "eval:suggest": "node eval/suggest.ts",
     "eval:review": "node cloud/eval-review.ts @cf/qwen/qwen3.8-27b"
   },
@@ -24,6 +26,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^24.19.5",
+    "prettier": "^3.10.3",
     "typescript": "^7.1.2"
   }
 }

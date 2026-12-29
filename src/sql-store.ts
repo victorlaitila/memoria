@@ -3,10 +3,14 @@ import { ChangeError, type FileChange } from './changes.ts';
 import { merge } from './diff.ts';
 import { isNotePath, type Files } from './files.ts';
 import type { Entry, History, HistoryItem } from './history.ts';
-import { hash, isSuggestion, type Remote, type RemoteChange } from './sync.ts';
+import { hash } from './hash.ts';
+import { isSuggestion } from './suggestions.ts';
+import type { Remote, RemoteChange } from './sync.ts';
 
 /** The part of Cloudflare's SQLite storage that is used here. */
-export type Sql = { exec(query: string, ...values: (string | number | null)[]): { toArray(): Record<string, unknown>[] } };
+export type Sql = {
+  exec(query: string, ...values: (string | number | null)[]): { toArray(): Record<string, unknown>[] };
+};
 type Transaction = <T>(work: () => T) => T;
 
 const LISTED = "kind IN ('approved', 'edited')";
@@ -20,8 +24,12 @@ export class SqlStore implements Files, History, Remote {
     this.sql = sql;
     this.transaction = transaction;
     sql.exec('CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, content TEXT NOT NULL)');
-    sql.exec('CREATE TABLE IF NOT EXISTS changes (number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL, date TEXT NOT NULL, undoes TEXT)');
-    sql.exec('CREATE TABLE IF NOT EXISTS changed_files (change TEXT NOT NULL REFERENCES changes(id), path TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, PRIMARY KEY (change, path))');
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS changes (number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL, date TEXT NOT NULL, undoes TEXT)',
+    );
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS changed_files (change TEXT NOT NULL REFERENCES changes(id), path TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, PRIMARY KEY (change, path))',
+    );
   }
 
   private rows<T>(query: string, ...values: (string | number | null)[]) {
@@ -53,11 +61,21 @@ export class SqlStore implements Files, History, Remote {
   }
 
   async hashes() {
-    return Object.fromEntries(this.rows<{ path: string; content: string }>('SELECT path, content FROM files').map(({ path, content }) => [path, hash(content)]));
+    return Object.fromEntries(
+      this.rows<{ path: string; content: string }>('SELECT path, content FROM files').map(({ path, content }) => [
+        path,
+        hash(content),
+      ]),
+    );
   }
 
   async contents(paths: string[]) {
-    return Object.fromEntries(paths.flatMap((path) => { const content = this.content(path); return content === undefined ? [] : [[path, content]]; }));
+    return Object.fromEntries(
+      paths.flatMap((path) => {
+        const content = this.content(path);
+        return content === undefined ? [] : [[path, content]];
+      }),
+    );
   }
 
   /** Changes that come from the Mac. They are kept in the history, but not listed for undoing. */
@@ -71,24 +89,46 @@ export class SqlStore implements Files, History, Remote {
         if (content === null) this.sql.exec('DELETE FROM files WHERE path = ?', path);
         else this.sql.exec('INSERT OR REPLACE INTO files (path, content) VALUES (?, ?)', path, content);
         // Rejected suggestions must not stay in the history.
-        if (!isSuggestion(path)) this.sql.exec('INSERT INTO changed_files (change, path, before, after) VALUES (?, ?, ?, ?)', id, path, now ?? '', content ?? '');
+        if (!isSuggestion(path))
+          this.sql.exec(
+            'INSERT INTO changed_files (change, path, before, after) VALUES (?, ?, ?, ?)',
+            id,
+            path,
+            now ?? '',
+            content ?? '',
+          );
       }
     });
   }
 
   private log(kind: string, title: string, from: string, undoes: string | null) {
     const id = crypto.randomUUID();
-    this.sql.exec('INSERT INTO changes (id, kind, title, source, date, undoes) VALUES (?, ?, ?, ?, ?, ?)', id, kind, title, from, new Date().toISOString(), undoes);
+    this.sql.exec(
+      'INSERT INTO changes (id, kind, title, source, date, undoes) VALUES (?, ?, ?, ?, ?, ?)',
+      id,
+      kind,
+      title,
+      from,
+      new Date().toISOString(),
+      undoes,
+    );
     return id;
   }
 
   private record(files: FileChange[], kind: string, title: string, from: string, undoes: string | null) {
     const id = this.log(kind, title, from, undoes);
     for (const { path, before, after } of files) {
-      if ((this.content(path) ?? '') !== before) throw new ChangeError('The note has changed since you opened this. Check the change again.');
+      if ((this.content(path) ?? '') !== before)
+        throw new ChangeError('The note has changed since you opened this. Check the change again.');
       if (after) this.sql.exec('INSERT OR REPLACE INTO files (path, content) VALUES (?, ?)', path, after);
       else this.sql.exec('DELETE FROM files WHERE path = ?', path);
-      this.sql.exec('INSERT INTO changed_files (change, path, before, after) VALUES (?, ?, ?, ?)', id, path, before, after);
+      this.sql.exec(
+        'INSERT INTO changed_files (change, path, before, after) VALUES (?, ?, ?, ?)',
+        id,
+        path,
+        before,
+        after,
+      );
     }
   }
 
@@ -114,7 +154,10 @@ export class SqlStore implements Files, History, Remote {
   }
 
   private files(id: string): FileChange[] {
-    return this.rows<Omit<FileChange, 'name'>>('SELECT path, before, after FROM changed_files WHERE change = ? ORDER BY path', id).map((file) => ({ ...file, name: basename(file.path, '.md') }));
+    return this.rows<Omit<FileChange, 'name'>>(
+      'SELECT path, before, after FROM changed_files WHERE change = ? ORDER BY path',
+      id,
+    ).map((file) => ({ ...file, name: basename(file.path, '.md') }));
   }
 
   async recent() {
@@ -134,8 +177,18 @@ export class SqlStore implements Files, History, Remote {
       const files = this.files(id).map((file) => {
         const now = this.content(file.path);
         // A new note is removed again, unless something was written in it since.
-        const after = now === undefined ? undefined : file.before ? merge(file.after, now, file.before) : now === file.after ? '' : undefined;
-        if (now === undefined || after === undefined) throw new ChangeError('This text has changed since then. Undo the newer change first, or edit the note yourself.');
+        const after =
+          now === undefined
+            ? undefined
+            : file.before
+              ? merge(file.after, now, file.before)
+              : now === file.after
+                ? ''
+                : undefined;
+        if (now === undefined || after === undefined)
+          throw new ChangeError(
+            'This text has changed since then. Undo the newer change first, or edit the note yourself.',
+          );
         return { ...file, before: now, after };
       });
       this.record(files, 'undone', item.title, '', id);

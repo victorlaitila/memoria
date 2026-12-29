@@ -3,9 +3,11 @@ import type { Note, Section } from './vault.ts';
 export type Hit = { note: Note; section: Section; excerpt: string };
 
 const STOPWORDS = new Set(
-  ('a an and any are as at be been but by can could did do does for from had has have how i in into is it its me my ' +
+  (
+    'a an and any are as at be been but by can could did do does for from had has have how i in into is it its me my ' +
     'of on or our should so some tell that the their them they this to us user was we were what when where which who ' +
-    'why will with would you your').split(' '),
+    'why will with would you your'
+  ).split(' '),
 );
 const EXCERPT_LENGTH = 400;
 const HEADING_WEIGHT = 3;
@@ -13,7 +15,12 @@ const HEADING_WEIGHT = 3;
 const SOURCE_WEIGHT = 0.3;
 
 export const words = (value: string) =>
-  (value.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOPWORDS.has(w));
+  (
+    value
+      .normalize('NFC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  ).filter((w) => !STOPWORDS.has(w));
 
 /** 1 for the same word, 0.5 for a likely inflection (skill/skills, travel/travelling), otherwise 0. */
 export function similarity(a: string, b: string) {
@@ -45,7 +52,12 @@ export function search(notes: Note[], query: string, limit: number): Hit[] {
     const title = words([note.name, note.type ?? '', ...note.keywords].join(' '));
     return note.sections
       .filter((section) => section.text)
-      .map((section) => ({ note, section, title: [...title, ...words(section.path.join(' '))], body: words(section.text) }));
+      .map((section) => ({
+        note,
+        section,
+        title: [...title, ...words(section.path.join(' '))],
+        body: words(section.text),
+      }));
   });
   if (!terms.length || !docs.length) return [];
 

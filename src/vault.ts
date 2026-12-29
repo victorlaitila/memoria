@@ -26,21 +26,29 @@ export type Note = {
   sections: Section[];
 };
 
-const strings = (value: unknown): string[] =>
-  (Array.isArray(value) ? value : value == null ? [] : [value]).map(String);
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value : value == null ? [] : [value]).map(String);
 const text = (value: unknown) => (value == null ? undefined : String(value));
 const unlink = (value: string) => value.replace(/^\[\[(.*)\]\]$/, '$1');
 
 /** Case, Unicode form (macOS file names) and a trailing .md don't matter when looking something up. */
 export const normalise = (value: string) => value.normalize('NFC').trim().toLowerCase().replace(/\.md$/, '');
 
+/** The note that a link leads to, without its folder, heading and display text. Tables write the "|" as "\\|". */
+export const linkName = (inside: string) => basename(inside.split(/[|#]/)[0]!.replace(/\\$/, '').trim());
+export const linksIn = (text: string) =>
+  [...text.matchAll(/\[\[([^[\]\n]+)\]\]/g)].map((match) => linkName(match[1]!)).filter(Boolean);
+
 export const HIDDEN = '[hidden note]';
 
+/** Stands in for hidden text while a change is worked out. Notes and suggestions don't use this character. */
+export const COVER = '\uE000';
+
 /** Note names can be revealing too, so links to anything outside the allow list lose their name. */
-const hideLinks = (raw: string, visible: Set<string>) =>
+const hideLinks = (raw: string, visible: Set<string>, hide = (_link: string) => HIDDEN) =>
   raw.replace(/\[\[([^\]]+)\]\]/g, (link, inside: string) => {
+    if (inside.includes('[[') || inside.includes('\n')) return hide(link); // an unclosed link must not uncover the next one
     const target = inside.split(/[|#]/)[0]!.trim();
-    return !target || visible.has(normalise(basename(target))) ? link : HIDDEN; // without a target, it is a heading in the same note
+    return !target || visible.has(normalise(linkName(inside))) ? link : hide(link); // without a target, it is a heading in the same note
   });
 
 export function splitSections(body: string, noteName: string): Section[] {
@@ -51,11 +59,11 @@ export function splitSections(body: string, noteName: string): Section[] {
   for (const [number, line] of lines.entries()) {
     const mark = /^\s*(```|~~~)/.exec(line)?.[1];
     if (mark && (!fence || fence === mark)) fence = fence ? undefined : mark;
-    const heading = fence ? null : /^(#{1,6})\s+(.+?)\s*$/.exec(line);
+    const heading = fence ? null : /^(#{1,6})\s+(\S.*)$/.exec(line);
     if (heading) {
       const level = heading[1]!.length;
       while (open.length && open.at(-1)!.level >= level) open.pop();
-      open.push({ level, title: heading[2]! });
+      open.push({ level, title: heading[2]!.trimEnd() });
       const path = open.map((h) => h.title).filter((title, i) => i > 0 || normalise(title) !== normalise(noteName));
       sections.at(-1)!.end = number;
       sections.push({ path, level, text: '', start: number, end: 0 });
@@ -118,6 +126,13 @@ export class Vault {
     return hideLinks(raw, visible);
   }
 
+  /** The text with every hidden link covered up, and everything else still in the same place. */
+  async cover(raw: string) {
+    const visible = (await this.files.list()).filter((path) => this.isAllowed(path));
+    const names = new Set(visible.map((path) => normalise(basename(path))));
+    return hideLinks(raw, names, (link) => COVER.repeat(link.length));
+  }
+
   /** Every note name in the vault, for checking links. Never show these to a connected tool. */
   async allNames() {
     return (await this.files.list()).map((path) => basename(path, '.md'));
@@ -128,7 +143,8 @@ export class Vault {
     if (!this.allow.length) throw new Error('Nothing is allowed. Add at least one --allow <folder or note>.');
     const paths = await this.files.list();
     for (const entry of this.allow) {
-      if (!paths.some((path) => this.isAllowed(path, [entry]))) throw new Error(`--allow "${entry}" matches no notes in the vault.`);
+      if (!paths.some((path) => this.isAllowed(path, [entry])))
+        throw new Error(`--allow "${entry}" matches no notes in the vault.`);
     }
     return paths.filter((path) => this.isAllowed(path)).length;
   }
@@ -143,7 +159,11 @@ export class Vault {
     // A new note with the name of a hidden one must not uncover the links to the hidden one.
     const hidden = new Set(added.length ? existing.filter((path) => !this.isAllowed(path)).map(nameOf) : []);
     const visible = new Set(allowed.filter((path) => existing.includes(path) || !hidden.has(nameOf(path))).map(nameOf));
-    return Promise.all(allowed.map(async (path) => parseNote(path, this.redact(instead.get(path) ?? (await this.files.read(path)), visible))));
+    return Promise.all(
+      allowed.map(async (path) =>
+        parseNote(path, this.redact(instead.get(path) ?? (await this.files.read(path)), visible)),
+      ),
+    );
   }
 }
 

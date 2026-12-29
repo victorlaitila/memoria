@@ -2,6 +2,15 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 14. Links to hidden notes are locked
+
+*2026-12-29, after a security review before publishing*
+
+- **Decision:** when an AI tool replaces text, links to notes that it may not see are covered first, so a change can't match, move or remove them. New notes are shown line by line when approving, instead of formatted.
+- **Why:** a tool that had been misled could test guesses about a hidden name and learn from the error message, or add an unclosed link that uncovered the next one. Formatted text also left out parts of code blocks and link addresses, so the user could approve something they hadn't seen.
+- **Cost:** a tool can't correct a sentence by replacing the link in it too. The user can do that in the dashboard.
+- **Rejected:** refusing every change to a note that has a hidden link, because many notes have one.
+
 ## 13. Suggestions can create notes, in existing folders only
 
 *2026-12-29*
@@ -90,7 +99,7 @@ The important choices behind Memoria, newest first. Each says what was decided, 
 
 *2026-12-28*
 
-- **Why:** good enough for a small vault, with no index or extra service to maintain. `npm run eval` measures it, so this can be revisited with facts.
+- **Why:** good enough for a small vault, with no index or extra service to maintain. `npm run eval:search` measures it, so this can be revisited with facts.
 
 ## 2. MCP as the way in
 

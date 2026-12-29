@@ -1,0 +1,5 @@
+# The fixtures and documents keep their own line breaks
+*.md
+package-lock.json
+cloud/.wrangler
+cloud/src/notes.json

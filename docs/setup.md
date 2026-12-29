@@ -1,0 +1,87 @@
+# Setup
+
+Needs Node.js 24 or later, which runs the TypeScript directly. Run `npm install` first.
+
+## The vault
+
+Any folder of Markdown files works. These fields at the top of a note are optional: `type`, `status`, `updated`, `sources`, `related`, `aliases` and `tags`. Notes with `type: source` rank below the notes built from them.
+
+## Connect an AI tool on the same computer
+
+```bash
+claude mcp add memoria --scope user -- node /path/to/memoria/src/index.ts --vault /path/to/vault --allow Career --client "Claude Code"
+```
+
+For apps with an `mcp.json` file:
+
+```json
+{
+  "mcpServers": {
+    "memoria": {
+      "command": "node",
+      "args": ["/path/to/memoria/src/index.ts", "--vault", "/path/to/vault", "--allow", "Career"]
+    }
+  }
+}
+```
+
+| Option | Meaning |
+|---|---|
+| `--vault` | The folder with the notes |
+| `--allow` | A folder or note that the tool can read. Repeat it for more. Nothing else is available |
+| `--client` | The tool's name in the dashboard |
+| `--suggest` | The inbox folder. Without it, the tool can only read. It can't be inside an allowed folder |
+
+| Tool | What it does |
+|---|---|
+| `overview` | Shows a short map of the available notes |
+| `search` | Finds the best matching sections, with status and sources |
+| `read` | Reads one note, or one section of it |
+| `suggest` | Saves a suggested change to the inbox |
+
+## Dashboard
+
+The vault needs its own git repository, because every approval and edit is saved as a version. The ignore line keeps rejected suggestions out of the history.
+
+```bash
+cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore
+```
+
+```bash
+npm run dashboard -- --vault /path/to/vault --allow Career --inbox Inbox
+```
+
+Open http://localhost:4747. The dashboard shows the whole vault, but suggestions can only change the folders in `--allow`.
+
+On a Mac, `mac/build.sh` with the same options builds an app that starts the dashboard, also when you log in.
+
+## Online version
+
+It runs on Cloudflare's free plan. To try it with made-up notes on your own computer:
+
+```bash
+cd cloud && npm install && cp .dev.vars.example .dev.vars
+```
+
+```bash
+npm run dev
+```
+
+`node check.ts` then tests the whole version. The second AI always runs at Cloudflare, so it needs `npx wrangler login`.
+
+To put it online:
+
+1. Protect `/app` and `/authorize` with a Cloudflare Access application that lets in only you.
+2. Copy `.dev.vars.example` to `.settings`, and fill in your own address, Access details and email.
+3. Run `npm run deploy`, then `node check.ts <address>` to check that it is closed to others.
+4. Connect ChatGPT or Claude to `<address>/mcp`.
+
+To sync with the Mac, add the hash of a random key to the settings, and start the dashboard with `--sync <address>`. See `.dev.vars.example`.
+
+## Good to know
+
+- What an AI tool reads is sent to its provider, unless the model runs locally.
+- The allow list covers Memoria only. A tool with its own access to your files can still open the vault directly.
+- Names of hidden notes are removed from links, but not from ordinary text.
+- Search matches words, not meaning, and works best in the language of the notes.
+- To test search with your own notes, put the questions in `eval/questions.local.json`, which git ignores, and run `npm run eval:search -- --vault /path/to/vault --allow Career eval/questions.local.json`.
