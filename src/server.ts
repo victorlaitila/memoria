@@ -21,7 +21,7 @@ Use suggest to save something new about the user, but only when they ask you to 
 - Search for everything the news affects, not only the obvious note, and put all the changes in one suggestion. Afterwards nothing may contradict anything else.
 - Keep each fact in the one note where it belongs, and link to it from others with [[Note name]].
 - Create a new note only for a topic of its own that no note covers and that will probably grow, such as a new project. Link to it from a related note in the same suggestion. A single fact goes in the closest existing note.
-- News that makes a note outdated is not a conflict, so don't ask about it: replace what is no longer true with what is true now and since when. Keep what is still worth knowing about the past, marked as past. If the news makes a detail wrong but not what replaces it, say that it is no longer current. If it answers an open question in a note, remove the question.
+- News that makes a note outdated is not a conflict, so don't ask about it: replace what is no longer true with what is true now and since when. Keep what is still worth knowing about the past, marked as past. If the news makes a detail or plan wrong or impossible but not what replaces it, say in the note that it is no longer current, and why. If it answers an open question in a note, remove the question.
 - When you replace text, keep its links, dates and other facts unless they are wrong.
 - Write only what the user said. Ask them first only if you can't tell what they mean, or if they seem to be wrong about the past.`;
 
@@ -90,7 +90,8 @@ const askAboutLines = (
 ${lines.map(({ id, place, line }) => `[${id}] ${place}\n${line}`).join('\n\n')}
 
 Go through each line. Would it be wrong, outdated or misleading if the suggestion is approved?
-- If so, add a change that corrects it. If the news doesn't settle it, leave the line, put its code in stillRight and mention the open point in content. Don't hold back the rest to ask.
+- If so, add a change that corrects it. That includes a plan that can't happen as written any more, for example because something it needs now comes later. If you don't know what replaces it, keep the line and add that it is no longer current, and why. Content is not kept in the notes, so mentioning it there is not enough.
+- If the news doesn't settle whether it is wrong, leave the line, put its code in stillRight and mention the open point in content. Don't hold back the rest to ask.
 - If it is still right, or about something else, put its code in stillRight.${isPlaced ? '' : '\nIf the news belongs in one of these places, change that note instead.'}`;
 
 /** Sent back by the tool, so a suggestion is held back for its review only once. */

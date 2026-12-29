@@ -30,6 +30,14 @@ test('new values, moved facts and list numbers are not lost', () => {
   assert.deepEqual(findLost([...change('- Runs 10 km.', '- Runs.'), ...change('Sport', 'Sport: runs 10 km.')]), []);
 });
 
+test('a date with a new value is not lost, but another date is', () => {
+  const old = '- **Launch:** 11 March 2027, with Comet Foods as the first customer.';
+  assert.deepEqual(lost(old, '- **Launch:** Week of 10 May 2027, with Comet Foods as the first customer.'), []);
+  assert.deepEqual(lost(old, '- **Launch:** May 10, 2027, with Comet Foods as the first customer.'), []);
+  assert.deepEqual(lost('- Met Mika on 3 March.', '- Launch on 10 May.'), ['"3"']);
+  assert.deepEqual(lost('- Met Mika 11 times.', '- Met Mika on 10 May.'), ['"11"']);
+});
+
 test('only new links to unknown notes are broken', () => {
   assert.deepEqual(
     findBroken('[[Old gap]] [[plan#Now|x]] [[A/Plan]] [[Nowhere]]', '[[Old gap]]', ['Plan']).map(({ text }) => text),

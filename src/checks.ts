@@ -1,6 +1,7 @@
 import type { Change, FileChange } from './changes.ts';
 import { diff } from './diff.ts';
 import { codeOf } from './hash.ts';
+import { words } from './search.ts';
 import { frontmatterLength, linksIn, normalise, type Note } from './vault.ts';
 
 /** `id` is the code with which an AI tool can confirm that this is right. */
@@ -12,6 +13,9 @@ const bodyOf = (content: string) => content.slice(frontmatterLength(content)).re
 
 /** Characters around a number to look for a word in. Searching the whole line would be slow for long ones. */
 const NEARBY = 60;
+
+const MONTH =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
 
 /** Numbers and dates with the words around them, which tell what they are about. */
 function numbersIn(text: string) {
@@ -28,6 +32,17 @@ function numbersIn(text: string) {
   }));
 }
 
+type Found = ReturnType<typeof numbersIn>[number] & { line: string };
+const isDay = ({ before, after }: Found) => MONTH.test(before) || MONTH.test(after);
+
+/** Whether a date got a new value: both are days of a month, and the lines are mostly about the same thing. */
+function isNewDate(old: Found, added: Found) {
+  if (!isDay(old) || !isDay(added)) return false;
+  const about = (line: string) => words(line).filter((word) => !/^\d+$/.test(word) && !MONTH.test(word));
+  const [was, now] = [about(old.line), new Set(about(added.line))];
+  return was.length > 0 && was.filter((word) => now.has(word)).length * 2 >= was.length;
+}
+
 /** Links and numbers that were in the notes and are gone after the change. A number that got a new value is not lost. */
 export function findLost(files: FileChange[]): Point[] {
   const rows = files.flatMap(({ before, after }) => diff(bodyOf(before), bodyOf(after)));
@@ -35,24 +50,32 @@ export function findLost(files: FileChange[]): Point[] {
   const removed = texts(['remove']);
   const left = texts(['same', 'add']);
   const links = new Set(left.flatMap(linksIn).map(normalise));
-  const added = texts(['add']).flatMap(numbersIn);
+  const inLine = (line: string) => numbersIn(line).map((found) => ({ ...found, line }));
+  const added = texts(['add']).flatMap(inLine);
   const same = texts(['same']).flatMap(numbersIn);
   return unique([
     ...removed
       .flatMap(linksIn)
       .filter((link) => !links.has(normalise(link)))
       .map((link) => `The link [[${link}]] is no longer in the notes that change.`),
-    ...removed.flatMap((line) =>
-      numbersIn(line)
-        .filter(
-          ({ number, before, after }) =>
-            !added.some((other) => other.number === number || (other.before === before && other.after === after)) &&
-            !same.some((other) => other.number === number && (other.before === before || other.after === after)),
-        )
-        .map(
-          ({ number }) => `"${number}" is no longer in the notes that change. It was in: ${line.trim().slice(0, 200)}`,
-        ),
-    ),
+    ...removed
+      .flatMap(inLine)
+      .filter(
+        (old) =>
+          !added.some(
+            (other) =>
+              other.number === old.number ||
+              (other.before === old.before && other.after === old.after) ||
+              isNewDate(old, other),
+          ) &&
+          !same.some(
+            (other) => other.number === old.number && (other.before === old.before || other.after === old.after),
+          ),
+      )
+      .map(
+        ({ number, line }) =>
+          `"${number}" is no longer in the notes that change. It was in: ${line.trim().slice(0, 200)}`,
+      ),
   ]);
 }
 
