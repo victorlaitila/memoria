@@ -6,7 +6,8 @@
     "notes": "node make-notes.ts",
     "predev": "npm run notes",
     "dev": "wrangler dev --port 4760 --ip 127.0.0.1",
-    "deploy": "wrangler deploy --secrets-file .settings"
+    "deploy": "wrangler deploy --secrets-file .settings",
+    "deploy:demo": "node make-notes.ts demo && wrangler deploy --name memoria-demo --secrets-file .settings.demo"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.5.0",

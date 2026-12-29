@@ -1,4 +1,6 @@
 .wrangler
 src/notes.json
 .dev.vars
-.settings
+.settings*
+# Made-up notes for a separate demo version
+demo/
