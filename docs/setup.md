@@ -76,6 +76,13 @@ To put it online:
 3. Run `npm run deploy`, then `node check.ts <address>` to check that it is closed to others.
 4. Connect ChatGPT or Claude to `<address>/mcp`.
 
+Gemini needs two more steps, because it can't introduce itself the way the others do:
+
+1. Set `SCOPE_GEMINI` to the folders and notes that it can read, all inside `SCOPE`, and deploy.
+2. In Gemini, add a custom app with `<address>/mcp`. Run `node add-gemini.ts <redirect address>` with the redirect address that Gemini shows, and give Gemini the ID and secret that it prints.
+
+To remove Gemini, run `npx wrangler secret delete SCOPE_GEMINI`, which blocks it at once, and `npx wrangler kv key delete client:gemini --binding OAUTH_KV --remote`, so that the old connection can't come back.
+
 To deploy every merge to `main` automatically, connect the repository in the Worker's settings at Cloudflare, under **Builds**:
 
 | Setting | Value |

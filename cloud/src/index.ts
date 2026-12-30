@@ -18,6 +18,7 @@ import { Inbox } from '../../src/suggestions.ts';
 import { answerSync } from '../../src/sync.ts';
 import { Vault, WholeVault } from '../../src/vault.ts';
 import { answerOf, type Ai } from './ai.ts';
+import { GEMINI_ID, GOOGLE } from './gemini.ts';
 import notes from './notes.json' with { type: 'json' };
 
 type Storage = {
@@ -37,10 +38,24 @@ const { PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL } = env as unknown as R
   string
 >;
 const isLocal = PUBLIC_URL.startsWith('http://localhost:');
+
+/**
+ * SCOPE is what the AI tools can read, separated by commas. The dashboard shows the user everything.
+ * SCOPE_GEMINI is the part of it that Gemini can read. Without it, Gemini can't connect.
+ * VAULT is the name of the real notes, which come from the Mac. Without it, there are only made-up notes.
+ */
+const {
+  VAULT,
+  INBOX = 'Inbox',
+  SCOPE = 'Career,Projects,Filler',
+  SCOPE_GEMINI,
+} = env as unknown as { VAULT?: string; INBOX?: string; SCOPE?: string; SCOPE_GEMINI?: string };
+
 /** The AI tools that can connect, by the website that receives the access. Nobody else gets as far as the question to the owner. */
 const CLIENTS: Record<string, string> = {
   'chatgpt.com': 'ChatGPT',
   'claude.ai': 'Claude',
+  ...(SCOPE_GEMINI && { [GOOGLE]: 'Gemini' }),
   ...(isLocal && { 'example.com': 'Check' }),
 };
 /** Tells the storage which AI tool is asking. Always set here, so a tool can't choose it. */
@@ -50,16 +65,6 @@ const { SYNC_KEY_HASH } = env as unknown as { SYNC_KEY_HASH?: string };
 for (const [name, value] of Object.entries({ PUBLIC_URL, TEAM_DOMAIN, POLICY_AUD, OWNER_EMAIL })) {
   if (!value) throw new Error(`The setting ${name} is missing.`); // without it, a check below could pass for anyone
 }
-
-/**
- * SCOPE is what the AI tools can read, separated by commas. The dashboard shows the user everything.
- * VAULT is the name of the real notes, which come from the Mac. Without it, there are only made-up notes.
- */
-const {
-  VAULT,
-  INBOX = 'Inbox',
-  SCOPE = 'Career,Projects,Filler',
-} = env as unknown as { VAULT?: string; INBOX?: string; SCOPE?: string };
 
 /** Checks suggestions. The best of four in eval-review.ts. */
 const REVIEWER = '@cf/qwen/qwen3.8-27b';
@@ -80,17 +85,26 @@ export class Memoria extends DurableObject {
       if (!VAULT && !(await store.list()).length)
         for (const [path, content] of Object.entries(notes)) await store.create(path, content);
     });
-    const vault = new Vault(store, SCOPE.split(','));
-    if (vault.isAllowed(`${INBOX}/x`)) throw new Error('INBOX must not be in SCOPE.'); // or unreviewed suggestions would pass for notes
-    this.review = new Review(vault, new WholeVault(store, INBOX), INBOX, store, async (all) => {
-      const sees = all.filter((note) => vault.isAllowed(note.path)).map((note) => note.path);
-      return Object.values(CLIENTS).flatMap((client) => {
+    const vaults = Object.fromEntries(
+      Object.values(CLIENTS).map((client) => [
+        client,
+        new Vault(store, (client === 'Gemini' ? SCOPE_GEMINI! : SCOPE).split(',')),
+      ]),
+    );
+    if (Object.values(vaults).some((vault) => vault.isAllowed(`${INBOX}/x`)))
+      throw new Error('INBOX must not be in a scope.'); // or unreviewed suggestions would pass for notes
+    // Approving looks for the note in SCOPE, so a note outside it could be mistaken for another one.
+    if (SCOPE_GEMINI?.split(',').some((entry) => !vaults.ChatGPT!.isAllowed(entry)))
+      throw new Error('SCOPE_GEMINI must be inside SCOPE.');
+    this.review = new Review(vaults.ChatGPT!, new WholeVault(store, INBOX), INBOX, store, async (all) => {
+      return Object.entries(vaults).flatMap(([client, vault]) => {
+        const sees = all.filter((note) => vault.isAllowed(note.path)).map((note) => note.path);
         const seen = this.storage.kv.get<{ started: string; used?: string }>(client);
         return seen ? [{ client, tools: toolNames(true), ...seen, sees }] : [];
       });
     });
     this.mcp = Object.fromEntries(
-      Object.values(CLIENTS).map((client) => [
+      Object.entries(vaults).map(([client, vault]) => [
         client,
         createMcpHandler(() =>
           createServer(
@@ -106,11 +120,12 @@ export class Memoria extends DurableObject {
   /** Requests from AI tools, which can only read and suggest. */
   override async fetch(request: Request) {
     const client = request.headers.get(CLIENT_HEADER)!;
+    if (!this.mcp[client]) return new Response('This AI tool can no longer connect.', { status: 403 }); // its scope was removed
     const text = await request.text();
     const now = new Date().toISOString();
     const seen = this.storage.kv.get<object>(client) ?? { started: now };
     this.storage.kv.put(client, { ...seen, ...(text.includes('"tools/call"') && { used: now }) });
-    return this.mcp[client]!.fetch(new Request(request, { body: text || null }));
+    return this.mcp[client].fetch(new Request(request, { body: text || null }));
   }
 
   /** Requests from the user's dashboard, which can also change notes. Only for a checked login. */
@@ -155,11 +170,11 @@ function isMac(request: Request) {
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-const page = (details: ConsentDescription, handle: string) => `<!doctype html>
+const page = (details: ConsentDescription, handle: string, addedByOwner: boolean) => `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Memoria</title>
 <body style="font:17px/1.5 system-ui;max-width:26rem;margin:15vh auto;padding:0 1.5rem;background:#080b0a;color:#eef3f0">
 <h1>Connect ${escape(details.clientName)}?</h1>
-<p>${details.clientDomain ? `Published by <b>${escape(details.clientDomain)}</b>.` : 'This app registered itself, so its name is not verified.'}
+<p>${details.clientDomain ? `Published by <b>${escape(details.clientDomain)}</b>.` : addedByOwner ? 'You added it yourself.' : 'This app registered itself, so its name is not verified.'}
 Access goes to <b>${escape(details.redirectHost)}</b>.${details.redirectIsLoopback ? ' That is an app on your own computer.' : ''}</p>
 <p>It can read your notes and suggest changes, but not edit them.</p>
 <p><b>Only allow this if you just started it yourself.</b> Otherwise someone else could get your notes.</p>
@@ -213,9 +228,12 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
   const details = await oauth.describeConsent(asked);
   if (!Object.hasOwn(CLIENTS, details.redirectHost))
     return new Response('Only known AI tools can connect.', { status: 403 });
+  // Other apps receive their access through the same Google website, so for Gemini the website proves nothing.
+  if (details.redirectHost === GOOGLE && asked.clientId !== GEMINI_ID)
+    return new Response('Gemini has to be added by the owner first.', { status: 403 });
   const { handle, headers } = await oauth.beginConsent(asked);
   headers.set('Content-Type', 'text/html; charset=utf-8');
-  return new Response(page(details, handle), { headers });
+  return new Response(page(details, handle, asked.clientId === GEMINI_ID), { headers });
 }
 
 export default new OAuthProvider<Env>({
@@ -258,7 +276,7 @@ export default new OAuthProvider<Env>({
   },
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/oauth/token',
-  // Registering would let anyone fill the storage, and ChatGPT and Claude don't need it. The local check does.
+  // Registering would let anyone fill the storage, and the AI tools don't need it. The local check does.
   ...(isLocal && { clientRegistrationEndpoint: '/oauth/register' }),
   clientIdMetadataDocumentEnabled: true,
   clientIdMetadataDocumentFallback: { eligible: (id) => Object.hasOwn(CLIENTS, new URL(id).host) }, // copies for anyone would do the same
