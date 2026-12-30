@@ -11,6 +11,7 @@ Record every important decision about the app in [docs/decisions.md](docs/decisi
 - AI tools never change notes. Only the user's approval does.
 - Only made-up notes and people in code, tests, docs and demos. Nothing about the real user or their vault, including names, addresses and settings. Real settings live in files that git ignores.
 - Never print or commit keys.
+- Never push to `main`. Every change goes through a pull request, which the owner merges.
 - Add as little code as possible: no new dependency or option without a need.
 
 ## Checks

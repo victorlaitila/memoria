@@ -9,10 +9,11 @@ Stop at the first step that fails, and say what failed. Never skip a check to ge
 
 1. **Look at the change.** Run `git status` and `git diff`. Make sure that it has no personal details or keys, and that an important decision is in `docs/decisions.md`. If a flow or a part changed, `docs/architecture.md` has to match.
 2. **Check the code.** Run `npm run format:check`, `npm run typecheck` and `npm test`. If search changed, also run `npm run eval:search`. If the rules for suggestions changed, run `npm run eval:suggest`, and for the second AI `npm run eval:review`. These two use up daily limits, so run them once and report the numbers as they are.
-3. **Try the online version locally.** In `cloud/`, start `npm run dev` in the background, wait for port 4760, and run `node check.ts`. Stop the server afterwards.
-4. **Ask before deploying,** unless the user already said yes to this release. Say what will change online.
-5. **Deploy.** In `cloud/`, run `npm run deploy`. It needs the settings in `cloud/.settings`. Never print them.
-6. **Check that it is closed to others.** In `cloud/`, run `node check.ts <online address>`. If this fails, tell the user at once and offer to go back with `npx wrangler rollback`.
-7. **Restart the Mac app** if it is in use, because it runs the code in this folder.
+3. **Get an independent review.** Start the `reviewer` agent on the uncommitted change, without telling it what you think of the change. If it can't be started as an agent, run `claude -p --agent reviewer "Review the uncommitted change."` in this folder. Fix what must be fixed, repeat step 2 and let it look again, at most twice. If you think that a finding is wrong, or something is still open after that, stop and let the user decide. Never skip a finding silently.
+4. **Try the online version locally.** In `cloud/`, start `npm run dev -- --persist-to <new empty folder>` in the background, so that old test data can't affect the result, wait for port 4760, and run `node check.ts`. Stop the server afterwards.
+5. **Open a pull request.** Never push to `main`. Commit on a new branch, push it and open a pull request that says what changes for the user, what the tests and the reviewer found, and what is left open. The user reads and merges it. Never merge it yourself.
+6. **Deploy after the merge.** Wait until the user says that it is merged. Then switch to `main`, pull, and make sure that it has no other changes. In `cloud/`, run `npm run deploy`. It needs the settings in `cloud/.settings`. Never print them.
+7. **Check that it is closed to others.** In `cloud/`, run `node check.ts <online address>`. If this fails, tell the user at once and offer to go back with `npx wrangler rollback`.
+8. **Restart the Mac app** if it is in use, because it runs the code in this folder.
 
-At the end, say what was released, the test results, and whether AI tools have to refresh their connection. They do when a tool's name, description or parameters changed.
+At the end, say what was released, the test results, what the reviewer found, and whether AI tools have to refresh their connection. They do when a tool's name, description or parameters changed.

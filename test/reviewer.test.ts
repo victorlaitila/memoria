@@ -82,6 +82,54 @@ test('without a full answer, the suggestion is saved as not reviewed', async () 
   }
 });
 
+test('a long suggestion is checked in parts, and a problem in one is not lost', async () => {
+  const text = Array.from({ length: 14 }, (_, i) => `Tea number${i} is green.`).join('\n');
+  const long = { changes: [{ ...changes[0], text }] };
+  const isFirst = (question: string) => / from 1 to /.test(question);
+  let asked = 0;
+  const { saved } = await suggest(async (_, question) => {
+    asked++;
+    const rows = okTo(question); // also about the lines of the other part
+    if (isFirst(question)) rows[0] = '1 + tea: said; green: nowhere. INVENTED They said black. The rest is OK. OK';
+    return rows.join('\n');
+  }, long);
+  assert.equal(asked, 4); // two parts, before and after the chance to fix
+  assert.equal(saved[0].review.length, 1);
+  assert.match(saved[0].review[0], /may say more than you did\. They said black/);
+
+  const half = await suggest(async (_, question) => (isFirst(question) ? okTo(question).join('\n') : ''), long);
+  assert.equal(half.saved[0].review, 'failed');
+});
+
+test('a huge suggestion is saved without asking the second AI', async () => {
+  const text = Array.from({ length: 100 }, (_, i) => `Tea number${i} is green.`).join('\n');
+  let asked = 0;
+  const { saved } = await suggest(async () => (asked++, ''), { changes: [{ ...changes[0], text }] });
+  assert.equal(asked, 0);
+  assert.equal(saved[0].review, 'failed');
+});
+
+test('a strange answer does not keep the search busy', async () => {
+  const started = performance.now();
+  for (const strange of [`1 ${'.'.repeat(20_000)}`, '1 + a; '.repeat(5000), '1\n'.repeat(20_000)]) {
+    const { saved } = await suggest(async () => strange);
+    assert.equal(saved[0].review, 'failed');
+  }
+  assert.ok(performance.now() - started < 5000);
+});
+
+test('a skipped line is asked about once more', async () => {
+  const questions: string[] = [];
+  const { saved } = await suggest(async (_, question) => {
+    questions.push(question);
+    return question.includes('only these numbers: 2,')
+      ? '2 = OUTDATED Not any more.'
+      : okTo(question).toSpliced(1, 1).join('\n');
+  });
+  assert.equal(questions.length, 4); // twice, before and after the chance to fix
+  assert.match(saved[0].review[0], /Not any more/);
+});
+
 test('the reviewer sees the change, but no names of hidden notes', async () => {
   let seen = '';
   await suggest(async (_, question) => {

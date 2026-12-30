@@ -2,7 +2,18 @@ import info from '../package.json' with { type: 'json' };
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema, notesWith } from './changes.ts';
-import { addedIn, findBroken, findLost, findMoney, findSecrets, findUnlinked, type Point } from './checks.ts';
+import {
+  addedIn,
+  findBroken,
+  findLost,
+  findMoney,
+  findOldDates,
+  findOpen,
+  findSecrets,
+  findUnlinked,
+  type Point,
+} from './checks.ts';
+import { localDate } from './dates.ts';
 import { codeOf } from './hash.ts';
 import { findRelated, type Related } from './related.ts';
 import { reviewSuggestion, type Ask } from './reviewer.ts';
@@ -125,6 +136,8 @@ async function check(vault: Vault, suggestion: Suggestion) {
   const visible = files.map((file) => ({ ...file, before: body(before, file.path), after: body(after, file.path) }));
   const points = [
     ...findLost(visible),
+    ...findOldDates(visible, localDate()),
+    ...findOpen(visible),
     ...findBroken(
       changes.map(({ text }) => text).join('\n'),
       visible.map((file) => file.before).join('\n'),

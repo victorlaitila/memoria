@@ -69,7 +69,7 @@ sequenceDiagram
 - Links to hidden notes are locked. A change can't touch them, and a guess about what they say gets the same answer whether it is right or wrong.
 - New notes are shown line by line like other changes, with link addresses, so nothing in them is out of sight.
 - A new note goes in a folder that the AI can already see. Memoria writes its metadata, and undoing removes it, unless something was written in it since.
-- Exact checks (`src/checks.ts`) find links and numbers that disappear, links that lead nowhere, and amounts of money. The AI has to fix or confirm them, and the approval screen shows what is left. Passwords and card, account, ID and policy numbers are refused before anything is saved.
+- Exact checks (`src/checks.ts`) find links and numbers that disappear, links that lead nowhere, old "as of" dates, open remarks under a line that changed, and amounts of money. The AI has to fix or confirm them, and the approval screen shows what is left. Passwords and card, account, ID and policy numbers are refused before anything is saved.
 - The second AI (`src/reviewer.ts`) looks for outdated lines, contradictions and made-up details. It runs only in the online version, sees the changed notes and the related lines without the names of hidden notes, and can't change anything. If it doesn't answer, the suggestion is saved and marked as not checked.
 - Suggestions are never searchable, so unreviewed text can't come back as if it were a fact.
 

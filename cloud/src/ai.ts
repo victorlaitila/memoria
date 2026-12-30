@@ -1,7 +1,7 @@
 export type Ai = { run(model: string, input: object): Promise<unknown> };
 type Output = {
   choices?: { message?: { content?: string | null } }[];
-  usage?: { prompt_tokens: number; completion_tokens: number };
+  usage?: { prompt_tokens: number; completion_tokens: number; neurons?: number };
 };
 
 /** One answer from a Cloudflare model. */

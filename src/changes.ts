@@ -61,7 +61,7 @@ export const changesSchema = z
     }),
   )
   .min(1)
-  .max(5);
+  .max(10);
 
 export type Change = z.infer<typeof changesSchema>[number];
 /** `before` is empty for a new note, and `after` for one that an undo removes again. */
