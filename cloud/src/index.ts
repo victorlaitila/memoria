@@ -18,7 +18,7 @@ import { Inbox } from '../../src/suggestions.ts';
 import { answerSync } from '../../src/sync.ts';
 import { Vault, WholeVault } from '../../src/vault.ts';
 import { answerOf, type Ai } from './ai.ts';
-import { GEMINI_ID, GOOGLE } from './gemini.ts';
+import { GOOGLE, isGemini, isGeminiId } from './gemini.ts';
 import notes from './notes.json' with { type: 'json' };
 
 type Storage = {
@@ -170,11 +170,11 @@ function isMac(request: Request) {
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-const page = (details: ConsentDescription, handle: string, addedByOwner: boolean) => `<!doctype html>
+const page = (details: ConsentDescription, handle: string) => `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Memoria</title>
 <body style="font:17px/1.5 system-ui;max-width:26rem;margin:15vh auto;padding:0 1.5rem;background:#080b0a;color:#eef3f0">
 <h1>Connect ${escape(details.clientName)}?</h1>
-<p>${details.clientDomain ? `Published by <b>${escape(details.clientDomain)}</b>.` : addedByOwner ? 'You added it yourself.' : 'This app registered itself, so its name is not verified.'}
+<p>${details.clientDomain ? `Published by <b>${escape(details.clientDomain)}</b>.` : 'This app registered itself, so its name is not verified.'}
 Access goes to <b>${escape(details.redirectHost)}</b>.${details.redirectIsLoopback ? ' That is an app on your own computer.' : ''}</p>
 <p>It can read your notes and suggest changes, but not edit them.</p>
 <p><b>Only allow this if you just started it yourself.</b> Otherwise someone else could get your notes.</p>
@@ -229,11 +229,14 @@ async function authorize(request: Request, oauth: OAuthHelpers) {
   if (!Object.hasOwn(CLIENTS, details.redirectHost))
     return new Response('Only known AI tools can connect.', { status: 403 });
   // Other apps receive their access through the same Google website, so for Gemini the website proves nothing.
-  if (details.redirectHost === GOOGLE && asked.clientId !== GEMINI_ID)
-    return new Response('Gemini has to be added by the owner first.', { status: 403 });
+  if (details.redirectHost === GOOGLE) {
+    if (!isGemini(asked.clientId, asked.redirectUri))
+      return new Response('Only known AI tools can connect.', { status: 403 });
+    details.clientName = 'Gemini'; // its page calls it Google
+  }
   const { handle, headers } = await oauth.beginConsent(asked);
   headers.set('Content-Type', 'text/html; charset=utf-8');
-  return new Response(page(details, handle, asked.clientId === GEMINI_ID), { headers });
+  return new Response(page(details, handle), { headers });
 }
 
 export default new OAuthProvider<Env>({
@@ -279,7 +282,9 @@ export default new OAuthProvider<Env>({
   // Registering would let anyone fill the storage, and the AI tools don't need it. The local check does.
   ...(isLocal && { clientRegistrationEndpoint: '/oauth/register' }),
   clientIdMetadataDocumentEnabled: true,
-  clientIdMetadataDocumentFallback: { eligible: (id) => Object.hasOwn(CLIENTS, new URL(id).host) }, // copies for anyone would do the same
+  clientIdMetadataDocumentFallback: {
+    eligible: (id) => Object.hasOwn(CLIENTS, new URL(id).host) || (!!SCOPE_GEMINI && isGeminiId(id)),
+  }, // copies for anyone would do the same
   refreshTokenIdleTTL: 30 * 24 * 60 * 60, // a connection ends when it hasn't been used for 30 days
   scopesSupported: ['mcp', 'offline_access'],
   requiredScopes: ['mcp'],

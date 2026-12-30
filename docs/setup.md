@@ -76,12 +76,13 @@ To put it online:
 3. Run `npm run deploy`, then `node check.ts <address>` to check that it is closed to others.
 4. Connect ChatGPT or Claude to `<address>/mcp`.
 
-Gemini needs two more steps, because it can't introduce itself the way the others do:
+Gemini needs a scope of its own first. Set `SCOPE_GEMINI` to the folders and notes that it can read, all inside `SCOPE`, and deploy. Then add a custom app in Gemini with `<address>/mcp`, and leave the client ID and secret empty.
 
-1. Set `SCOPE_GEMINI` to the folders and notes that it can read, all inside `SCOPE`, and deploy.
-2. In Gemini, add a custom app with `<address>/mcp`. Run `node add-gemini.ts <redirect address>` with the redirect address that Gemini shows, and give Gemini the ID and secret that it prints.
+To block Gemini at once, run `npx wrangler secret delete SCOPE_GEMINI`. That doesn't end its connections, so they would work again if you set it again. To end one for good:
 
-To remove Gemini, run `npx wrangler secret delete SCOPE_GEMINI`, which blocks it at once, and `npx wrangler kv key delete client:gemini --binding OAUTH_KV --remote`, so that the old connection can't come back.
+1. List the connections with `npx wrangler kv key list --binding OAUTH_KV --remote --prefix grant:owner:`.
+2. Look at each with `npx wrangler kv key get <name> --binding OAUTH_KV --remote --text`. Gemini's has a `clientId` that starts with `https://accountlinking.google.com/`.
+3. Delete it with `npx wrangler kv key delete <name> --binding OAUTH_KV --remote`. Its last access ends within an hour.
 
 To deploy every merge to `main` automatically, connect the repository in the Worker's settings at Cloudflare, under **Builds**:
 

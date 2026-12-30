@@ -2,7 +2,7 @@
 // Usage: node check.ts [--persist-to=<the folder given to npm run dev>], or node check.ts <address> to check only that an online version is closed to others.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
@@ -294,24 +294,50 @@ assert.doesNotMatch(
 );
 console.log('dashboard: works, and an approved change reaches the AI tool until it is undone');
 
-// Gemini, which the owner adds by hand. Many other apps receive their access through the same Google website.
+// Gemini proves who it is with a page that Google makes for each person's custom app, and signs with a key from it.
+// This one is made up. Google doesn't have it, so the sign-in library uses the copy saved here.
+const pages = 'https://accountlinking.google.com/clientidmetadata/';
+const geminiId = `${pages}user_bound_provider/user_bound_custom-mcp-made-up`;
 const google = 'https://oauth-redirect.googleusercontent.com/r/';
-const addGemini = (address: string) =>
-  spawnSync('node', ['add-gemini.ts', address, '--persist-to', persistTo], { encoding: 'utf8' });
-for (const wrong of [`${google}*`, google, `${google}a?b=c`, 'https://evil.example/r/gemini-app'])
-  assert.notEqual(addGemini(wrong).status, 0, wrong);
-const added = addGemini(`${google}gemini-app`);
-const secret = /secret: (\S+)/.exec(added.stdout)?.[1];
-assert.ok(secret, added.stderr);
+const geminiBack = `${google}user_bound_custom-mcp-made-up`;
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const storage = (...args: string[]) => {
+  const where = ['--binding', 'OAUTH_KV', '--local', '--persist-to', persistTo];
+  const { status, stdout, stderr } = spawnSync('npx', ['wrangler', 'kv', 'key', ...args, ...where], {
+    encoding: 'utf8',
+  });
+  assert.equal(status, 0, stderr);
+  return stdout;
+};
+const savePage = (id: string) => {
+  const document = JSON.stringify({
+    client_id: id,
+    client_name: 'Google',
+    redirect_uris: [geminiBack, `${google}other-app`],
+    grant_types: ['authorization_code', 'refresh_token'],
+    token_endpoint_auth_method: 'private_key_jwt',
+    token_endpoint_auth_signing_alg: 'RS256',
+    jwks: { keys: [{ ...keys.publicKey.export({ format: 'jwk' }), alg: 'RS256', use: 'sig', kid: 'made-up' }] },
+  });
+  const key = `cimd:v2:${createHash('sha256').update(id).digest('hex')}`;
+  const value = JSON.stringify({ document, storedAt: Math.floor(Date.now() / 1000) });
+  storage('put', key, value);
+};
+savePage(geminiId);
+savePage(`${geminiId}-2`); // someone else's Gemini, whose page also names this address
 const stranger2 = await register(`${google}other-app`);
-assert.equal((await fetch(ask(`${google}other-app`, stranger2.client_id), { headers: login })).status, 403);
-assert.equal((await fetch(ask(`${google}other-app`, 'gemini'), { headers: login })).status, 400);
-const geminiAsks = new URL(ask(`${google}gemini-app`, 'gemini'));
+for (const [back, id] of [
+  [`${google}other-app`, stranger2.client_id],
+  [`${google}other-app`, geminiId], // on Gemini's own page, but not the address of this custom app
+  [geminiBack, `${geminiId}-2`],
+] as [string, string][])
+  assert.equal((await fetch(ask(back, id), { headers: login })).status, 403, `${id} ${back}`);
+const geminiAsks = new URL(ask(geminiBack, geminiId));
 geminiAsks.searchParams.delete('resource'); // Google's guide doesn't mention it
 assert.equal((await fetch(geminiAsks, { redirect: 'manual' })).status, 403); // not logged in
 const question = await fetch(geminiAsks, { headers: login });
 const asked = await question.text();
-assert.match(asked, /Connect Gemini\?[^]*You added it yourself/);
+assert.match(asked, /Connect Gemini\?[^]*Published by <b>accountlinking\.google\.com/);
 const allowed = await fetch(geminiAsks, {
   method: 'POST',
   body: new URLSearchParams({ handle: /name="handle" value="([^"]+)"/.exec(asked)![1]!, decision: 'approve' }),
@@ -325,25 +351,42 @@ const allowed = await fetch(geminiAsks, {
     Origin: base,
   },
 });
-const geminiToken = (fields: Record<string, string>, password: string) =>
-  fetch(server.token_endpoint, {
+const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url');
+const geminiToken = (fields: Record<string, string>, key = keys.privateKey) => {
+  const now = Math.floor(Date.now() / 1000);
+  const claims = {
+    iss: geminiId,
+    sub: geminiId,
+    aud: server.token_endpoint,
+    iat: now,
+    exp: now + 60,
+    jti: randomUUID(),
+  };
+  const signed = `${encode({ alg: 'RS256', kid: 'made-up' })}.${encode(claims)}`;
+  return fetch(server.token_endpoint, {
     method: 'POST',
-    body: new URLSearchParams({ client_id: 'gemini', client_secret: password, ...fields }),
+    body: new URLSearchParams({
+      client_id: geminiId,
+      client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_assertion: `${signed}.${sign('sha256', Buffer.from(signed), key).toString('base64url')}`,
+      ...fields,
+    }),
   });
+};
 const withCode = {
   grant_type: 'authorization_code',
   code: new URL(allowed.headers.get('location')!).searchParams.get('code')!,
-  redirect_uri: `${google}gemini-app`,
+  redirect_uri: geminiBack,
   code_verifier: verifier,
 };
-assert.equal((await geminiToken(withCode, 'made-up')).status, 401);
-const tokens = await json(await geminiToken(withCode, secret));
+const wrongKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+assert.equal((await geminiToken(withCode, wrongKey)).status, 401);
+const tokens = await json(await geminiToken(withCode));
 // Google keeps using the first refresh token.
 let geminiAccess = '';
 for (let i = 0; i < 3; i++)
-  geminiAccess = (
-    await json(await geminiToken({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token }, secret))
-  ).access_token;
+  geminiAccess = (await json(await geminiToken({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token })))
+    .access_token;
 for (const [name, args, expected, hidden] of [
   ['read', { note: 'Plant Watering Robot' }, /Next steps/, /\0/],
   ['read', { note: 'Career Overview' }, /./, /two months/],
@@ -368,5 +411,10 @@ const shownOil = JSON.parse((await app('api/preview', { id: oil.id, changes: [no
 assert.equal((await app('api/approve', { id: oil.id, changes: [note], version: shownOil.version })).status, 200);
 const robot = { name: 'read', arguments: { note: 'Plant Watering Robot' } };
 assert.match((await call('tools/call', robot, geminiAccess)).text, /Oil it\./);
-console.log('Gemini: only the one the owner added gets in, and it sees only its own scope');
+// Ending the connection for good, as setup.md describes.
+for (const { name } of JSON.parse(storage('list', '--prefix', 'grant:owner:')))
+  if (JSON.parse(storage('get', name, '--text')).clientId === geminiId) storage('delete', name);
+const renewal = await geminiToken({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token });
+assert.equal(renewal.status, 400);
+console.log('Gemini: only its own page and address get in, and it sees only its own scope');
 access.close();

@@ -96,7 +96,7 @@ Both sides check right before writing that the note is still the version that wa
 
 | Way in | Who | Protection | Can do |
 |---|---|---|---|
-| `/mcp` | AI tools | OAuth, approved by the owner after logging in. Only ChatGPT and Claude can ask, and Gemini if the owner added it | Read allowed folders, suggest. Gemini has its own scope |
+| `/mcp` | AI tools | OAuth, approved by the owner after logging in. Only ChatGPT and Claude can ask, and Gemini if the owner has set a scope for it | Read allowed folders, suggest. Gemini has its own scope |
 | `/app/`, `/authorize` | The owner | Cloudflare Access, then the Worker checks the signed login and the email again | Everything in the dashboard |
 | `/sync/` | The Mac | A random 256-bit key. Cloudflare has only its hash | Everything |
 | `localhost:4747` | This Mac | Listens on this computer only, and refuses requests from other websites | Everything in the dashboard |

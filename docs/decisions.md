@@ -2,9 +2,18 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 21. Gemini is recognised by the page that Google makes for it
+
+*2026-12-30, replaces the part of 20 about adding Gemini by hand*
+
+- **Decision:** Gemini signs in like ChatGPT and Claude, without an ID and secret to copy. Memoria accepts only the kind of page that Google makes for a person's own custom app in Gemini, and access can go only to the address of that same custom app. It still needs its own scope.
+- **Why:** the first real connection showed that Gemini does introduce itself with a page, although Google's guide says otherwise. Each person's page has its own address, so only the end of it may vary.
+- **Limits:** Google hasn't documented the form of these addresses, so a change there would stop new connections. Memoria can't tell whose Gemini is asking. If someone sent the owner a link from their own Gemini and the owner allowed it, they would get the notes in Gemini's scope. The approval page warns about this, and `setup.md` tells how to end such a connection.
+- **Rejected:** accepting every page or address on Google's websites, because other apps use them too. Keeping the script from 20. It also protected against links from other people's Gemini, but it added steps, and ChatGPT and Claude have the same risk.
+
 ## 20. Gemini has its own scope, and the owner adds it by hand
 
-*2026-12-30*
+*2026-12-30, adding by hand is replaced by 21*
 
 - **Decision:** Gemini can connect only if the owner has set a scope for it and added it with `cloud/add-gemini.ts`, which makes an ID and a secret and saves only the secret's hash. The whole return address has to match.
 - **Why its own scope:** custom apps in Gemini need its history setting, and then Google may use chats for training and people may review some of them. ChatGPT and Claude still share one scope.
