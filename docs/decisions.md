@@ -2,6 +2,16 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 20. Gemini has its own scope, and the owner adds it by hand
+
+*2026-12-30*
+
+- **Decision:** Gemini can connect only if the owner has set a scope for it and added it with `cloud/add-gemini.ts`, which makes an ID and a secret and saves only the secret's hash. The whole return address has to match.
+- **Why its own scope:** custom apps in Gemini need its history setting, and then Google may use chats for training and people may review some of them. ChatGPT and Claude still share one scope.
+- **Why by hand:** ChatGPT and Claude prove who they are with a page on their own website. Gemini doesn't support that, and receives access through a Google website that many other apps use too. So trusting the website, as with the others, could give the notes to a stranger's app.
+- **Limits:** the script writes the sign-in library's own format, so an update of the library could break it. The local check runs the script and would show that.
+- **Rejected:** open registration, which Google's guide prefers. Anyone could then register an app called Gemini.
+
 ## 19. Cloudflare deploys every merge to main
 
 *2026-12-30*

@@ -1,10 +1,12 @@
 // Signs in the way ChatGPT does, then uses every tool. Needs `npm run dev` running with the settings in .dev.vars.example.
-// Usage: node check.ts, or node check.ts <address> to check only that an online version is closed to others.
+// Usage: node check.ts [--persist-to=<the folder given to npm run dev>], or node check.ts <address> to check only that an online version is closed to others.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
+const persistTo = process.argv[2]?.startsWith('--persist-to=') ? process.argv.pop()!.split('=')[1]! : '.wrangler/state';
 const base = process.argv[2] ?? 'http://localhost:4760';
 const redirect = 'https://example.com/callback';
 const json = async (response: Response) => {
@@ -186,13 +188,13 @@ const { access_token } = await exchange({ grant_type: 'refresh_token', refresh_t
 console.log('sign-in and renewal work');
 assert.equal((await sync('hashes', access_token)).status, 401); // ChatGPT's access doesn't open the sync
 
-const call = async (method: string, params: object) => {
+const call = async (method: string, params: object, token: string = access_token) => {
   const started = performance.now();
   const response = await fetch(`${base}/mcp`, {
     method: 'POST',
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     headers: {
-      Authorization: `Bearer ${access_token}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
       'MCP-Protocol-Version': '2025-06-18',
@@ -291,4 +293,80 @@ assert.doesNotMatch(
   /Paint it\./,
 );
 console.log('dashboard: works, and an approved change reaches the AI tool until it is undone');
+
+// Gemini, which the owner adds by hand. Many other apps receive their access through the same Google website.
+const google = 'https://oauth-redirect.googleusercontent.com/r/';
+const addGemini = (address: string) =>
+  spawnSync('node', ['add-gemini.ts', address, '--persist-to', persistTo], { encoding: 'utf8' });
+for (const wrong of [`${google}*`, google, `${google}a?b=c`, 'https://evil.example/r/gemini-app'])
+  assert.notEqual(addGemini(wrong).status, 0, wrong);
+const added = addGemini(`${google}gemini-app`);
+const secret = /secret: (\S+)/.exec(added.stdout)?.[1];
+assert.ok(secret, added.stderr);
+const stranger2 = await register(`${google}other-app`);
+assert.equal((await fetch(ask(`${google}other-app`, stranger2.client_id), { headers: login })).status, 403);
+assert.equal((await fetch(ask(`${google}other-app`, 'gemini'), { headers: login })).status, 400);
+const geminiAsks = new URL(ask(`${google}gemini-app`, 'gemini'));
+geminiAsks.searchParams.delete('resource'); // Google's guide doesn't mention it
+assert.equal((await fetch(geminiAsks, { redirect: 'manual' })).status, 403); // not logged in
+const question = await fetch(geminiAsks, { headers: login });
+const asked = await question.text();
+assert.match(asked, /Connect Gemini\?[^]*You added it yourself/);
+const allowed = await fetch(geminiAsks, {
+  method: 'POST',
+  body: new URLSearchParams({ handle: /name="handle" value="([^"]+)"/.exec(asked)![1]!, decision: 'approve' }),
+  redirect: 'manual',
+  headers: {
+    ...login,
+    Cookie: question.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; '),
+    Origin: base,
+  },
+});
+const geminiToken = (fields: Record<string, string>, password: string) =>
+  fetch(server.token_endpoint, {
+    method: 'POST',
+    body: new URLSearchParams({ client_id: 'gemini', client_secret: password, ...fields }),
+  });
+const withCode = {
+  grant_type: 'authorization_code',
+  code: new URL(allowed.headers.get('location')!).searchParams.get('code')!,
+  redirect_uri: `${google}gemini-app`,
+  code_verifier: verifier,
+};
+assert.equal((await geminiToken(withCode, 'made-up')).status, 401);
+const tokens = await json(await geminiToken(withCode, secret));
+// Google keeps using the first refresh token.
+let geminiAccess = '';
+for (let i = 0; i < 3; i++)
+  geminiAccess = (
+    await json(await geminiToken({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token }, secret))
+  ).access_token;
+for (const [name, args, expected, hidden] of [
+  ['read', { note: 'Plant Watering Robot' }, /Next steps/, /\0/],
+  ['read', { note: 'Career Overview' }, /./, /two months/],
+  ['search', { query: 'notice period' }, /./, /two months|Career Overview/],
+  ['overview', {}, /Plant Watering Robot/, /Career Overview|Moonbase|Health/],
+] as [string, object, RegExp, RegExp][]) {
+  const { text } = await call('tools/call', { name, arguments: args }, geminiAccess);
+  assert.match(text, expected, name);
+  assert.doesNotMatch(text, hidden, name);
+}
+const gemini = (await state()).connections.find((connection: { client: string }) => connection.client === 'Gemini');
+assert.deepEqual(gemini.sees, ['Projects/Plant Watering Robot.md']);
+const note = { action: 'add', note: 'Plant Watering Robot', section: 'Next steps', text: 'Oil it.' };
+const fromGemini = await call(
+  'tools/call',
+  { name: 'suggest', arguments: { title: 'Oil', content: '"Oil it."', changes: [note], stillRight: ['none'] } },
+  geminiAccess,
+);
+const oil = (await state()).waiting.find((item: { title: string }) => item.title === 'Oil');
+assert.equal(oil?.from, 'Gemini', fromGemini.text);
+const shownOil = JSON.parse((await app('api/preview', { id: oil.id, changes: [note] })).text);
+assert.equal((await app('api/approve', { id: oil.id, changes: [note], version: shownOil.version })).status, 200);
+const robot = { name: 'read', arguments: { note: 'Plant Watering Robot' } };
+assert.match((await call('tools/call', robot, geminiAccess)).text, /Oil it\./);
+console.log('Gemini: only the one the owner added gets in, and it sees only its own scope');
 access.close();
