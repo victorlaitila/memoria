@@ -106,7 +106,7 @@ Known limits:
 - Notes that an AI tool reads are sent to its provider.
 - The online notes are not end-to-end encrypted, so Cloudflare could technically read them. Search needs readable text. The second AI also runs at Cloudflare, and gets the notes that a suggestion changes.
 - A chat can be misled by something it has read. It can then make bad suggestions, which is why the user approves each one, and why the approval shows where links really lead.
-- The sync key and the owner's Cloudflare account each open everything. Someone who got in could also change notes that AI tools on the Mac read later.
+- The sync key and the owner's Cloudflare account each open everything. So does the owner's GitHub account, because Cloudflare deploys every merge to `main` (`cloud/release.sh`). Someone who got in could also change notes that AI tools on the Mac read later.
 - A connection ends when it hasn't been used for 30 days.
 
 ## Decisions
