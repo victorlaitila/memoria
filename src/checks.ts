@@ -1,5 +1,5 @@
 import type { Change, FileChange } from './changes.ts';
-import { diff } from './diff.ts';
+import { diff, type Row } from './diff.ts';
 import { codeOf } from './hash.ts';
 import { words } from './search.ts';
 import { frontmatterLength, linksIn, normalise, type Note } from './vault.ts';
@@ -78,6 +78,61 @@ export function findLost(files: FileChange[]): Point[] {
       ),
   ]);
 }
+
+/** Remarks like "As of 2030-01-10" about a whole section that got newer news. In a list item, the date is only about that item. */
+export const findOldDates = (files: FileChange[], today: string): Point[] =>
+  unique(
+    files.flatMap(({ before, after }) => {
+      const sections: Row[][] = [[]];
+      for (const row of diff(bodyOf(before), bodyOf(after))) {
+        if (row.kind !== 'remove' && /^#{1,6}\s/.test(row.text)) sections.push([]);
+        sections.at(-1)!.push(row);
+      }
+      return sections.flatMap((rows) => {
+        const news = rows
+          .filter(({ kind }) => kind === 'add')
+          .flatMap(({ text }) => text.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [])
+          .filter((date) => date <= today) // a plan for later says nothing about when the note was right
+          .sort()
+          .at(-1);
+        return rows
+          .filter(({ kind, text }) => kind === 'same' && !/^\s*(?:[-*+]|\d+[.)])\s/.test(text))
+          .flatMap(({ text }) => /\bas of (\d{4}-\d{2}-\d{2})\b/i.exec(text)?.[1] ?? [])
+          .filter((date) => news && date < news)
+          .map(
+            (date) =>
+              `A section says "as of ${date}", but now also has news from ${news}. Correct what is no longer right in that section, then change its date.`,
+          );
+      });
+    }),
+  );
+
+const OPEN =
+  /\b(?:no (?:answer|reply|response|decision)|not (?:yet )?(?:recorded|known|decided|answered)|waiting for|waits for|still open)\b/i;
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+/** Unchanged remarks that something is unanswered or waited for, under a list item that changed. The change often answers them. */
+export const findOpen = (files: FileChange[]): Point[] =>
+  unique(
+    files.flatMap(({ before, after }) => {
+      const rows = diff(bodyOf(before), bodyOf(after)).filter(({ kind, text }) => kind !== 'remove' && text.trim());
+      return rows
+        .filter(({ kind, text }, i) => {
+          if (kind !== 'same' || !OPEN.test(text)) return false;
+          let indent = indentOf(text);
+          for (let above = i - 1; above >= 0 && indent; above--) {
+            if (indentOf(rows[above]!.text) >= indent) continue;
+            if (rows[above]!.kind === 'add') return true;
+            indent = indentOf(rows[above]!.text);
+          }
+          return false;
+        })
+        .map(
+          ({ text }) =>
+            `The line above this one changed, so it may not be open any more: "${text.trim().slice(0, 300)}" If the news settles it, correct it.`,
+        );
+    }),
+  );
 
 /** Links in `text` that lead nowhere and weren't in `old`, given the names that the reader may know about. */
 export function findBroken(text: string, old: string, names: string[]): Point[] {

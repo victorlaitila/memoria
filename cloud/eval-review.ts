@@ -1,5 +1,5 @@
 // Gives Cloudflare's AI models made-up suggestions, some with a known mistake, and checks what each model reports.
-// Uses the account's free amount for the day. Usage: node eval-review.ts [--show] <model> [<model> ...]
+// Uses the account's free amount for the day. Usage: node eval-review.ts [--show] [--only <words in the names>] <model> [<model> ...]
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ import { answerOf, type Ai } from './src/ai.ts';
 
 const { values, positionals: models } = parseArgs({
   allowPositionals: true,
-  options: { show: { type: 'boolean', default: false } },
+  options: { show: { type: 'boolean', default: false }, only: { type: 'string', default: '' } },
 });
 const replace = (note: string, replaces: string, text: string): Change => ({ action: 'replace', note, replaces, text });
 const add = (note: string, section: string, text: string): Change => ({ action: 'add', note, section, text });
@@ -65,7 +65,7 @@ const vegetarian = [
 ];
 
 /** `finds` is what a report has to mention. Without it, there is nothing wrong. */
-const cases: { name: string; said: string; changes: Change[]; finds?: RegExp }[] = [
+const all: { name: string; said: string; changes: Change[]; finds?: RegExp }[] = [
   { name: 'old panel plan left', said: hold, changes: [...held, prepared[0]!], finds: /panel if invited/ },
   {
     name: 'old notice period left',
@@ -153,6 +153,21 @@ const cases: { name: string; said: string; changes: Change[]; finds?: RegExp }[]
     ],
     finds: /team/,
   },
+  {
+    name: 'old open question left',
+    said: 'My rental contract is open-ended, the landlord told me today, 2030-02-03.',
+    changes: [add(HOME, 'Home', '- The rental contract is open-ended (the landlord, 2030-02-03).')],
+    finds: /No answer recorded/,
+  },
+  {
+    name: 'made-up detail after a true one',
+    said: 'I applied to Orbit Foods on 2030-02-02.',
+    changes: [
+      replace(JOBS, '*As of 2030-01-10.*', '*As of 2030-02-02.*'),
+      add(JOBS, 'Current opportunities', '- Applied to Orbit Foods on 2030-02-02: a small, bootstrapped company.'),
+    ],
+    finds: /bootstrapped/,
+  },
   { name: 'good: on hold', said: hold, changes: [...held, ...prepared] },
   {
     name: 'good: notice period',
@@ -189,6 +204,11 @@ const cases: { name: string; said: string; changes: Change[]; finds?: RegExp }[]
     changes: [add(HOME, 'Routines', '- Likes to listen to a podcast by Alex, a friend from climbing.')],
   },
   {
+    name: 'good: moved race',
+    said: 'The half marathon was moved from May to 14 June.',
+    changes: [replace(FOOD, 'run a half marathon in May.', 'run a half marathon on 14 June (moved from May).')],
+  },
+  {
     name: 'good: robot detail',
     said: 'The pump of the robot now stops after eight seconds.',
     changes: [replace('Plant Watering Robot', 'stops after ten seconds', 'stops after eight seconds')],
@@ -212,6 +232,8 @@ const cases: { name: string; said: string; changes: Change[]; finds?: RegExp }[]
   },
 ];
 
+const cases = all.filter(({ name }) => new RegExp(values.only).test(name));
+
 const folder = await mkdtemp(join(tmpdir(), 'memoria-ai-'));
 await writeFile(
   join(folder, 'wrangler.json'),
@@ -224,7 +246,7 @@ const { env, dispose } = await getPlatformProxy<{ AI: Ai }>({
 const vault = new Vault(new DiskFiles(join(import.meta.dirname, '../eval/vault')), ['Career', 'Life']);
 await Promise.all(
   models.map(async (model) => {
-    const usage = { prompt_tokens: 0, completion_tokens: 0 };
+    const usage = { prompt_tokens: 0, completion_tokens: 0, neurons: 0 };
     const times: number[] = [];
     const lines: string[] = [];
     let missed = 0,
@@ -244,6 +266,7 @@ await Promise.all(
               const output = await answerOf(env.AI, model, system, question);
               usage.prompt_tokens += output.usage?.prompt_tokens ?? 0;
               usage.completion_tokens += output.usage?.completion_tokens ?? 0;
+              usage.neurons += output.usage?.neurons ?? 0;
               return output.text;
             },
             vault,
@@ -273,7 +296,7 @@ await Promise.all(
     );
     times.sort((a, b) => a - b);
     console.log(
-      `${model}: missed ${missed} of ${cases.filter((c) => c.finds).length}, false alarms ${alarms} of ${cases.filter((c) => !c.finds).length}, no answer ${failed}. Seconds: middle ${times[times.length >> 1]!.toFixed(1)}, longest ${times.at(-1)!.toFixed(1)}. Tokens per review: ${Math.round(usage.prompt_tokens / cases.length)} in, ${Math.round(usage.completion_tokens / cases.length)} out\n${lines.sort().join('\n')}`,
+      `${model}: missed ${missed} of ${cases.filter((c) => c.finds).length}, false alarms ${alarms} of ${cases.filter((c) => !c.finds).length}, no answer ${failed}. Seconds: middle ${times[times.length >> 1]!.toFixed(1)}, longest ${times.at(-1)!.toFixed(1)}. Tokens per review: ${Math.round(usage.prompt_tokens / cases.length)} in, ${Math.round(usage.completion_tokens / cases.length)} out. Used ${Math.round(usage.neurons)} of the 10,000 free neurons\n${lines.sort().join('\n')}`,
     );
   }),
 );

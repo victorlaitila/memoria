@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Change } from '../src/changes.ts';
-import { findBroken, findLost, findMoney, findSecrets, findUnlinked } from '../src/checks.ts';
+import { findBroken, findLost, findMoney, findOldDates, findOpen, findSecrets, findUnlinked } from '../src/checks.ts';
 import { linksIn, parseNote } from '../src/vault.ts';
 
 const change = (before: string, after: string) => [
@@ -36,6 +36,26 @@ test('a date with a new value is not lost, but another date is', () => {
   assert.deepEqual(lost(old, '- **Launch:** May 10, 2027, with Comet Foods as the first customer.'), []);
   assert.deepEqual(lost('- Met Mika on 3 March.', '- Launch on 10 May.'), ['"3"']);
   assert.deepEqual(lost('- Met Mika 11 times.', '- Met Mika on 10 May.'), ['"11"']);
+});
+
+test('an old "as of" date is found when its section gets newer news', () => {
+  const old = (before: string, after: string) =>
+    findOldDates(change(before, after), '2030-02-03').map(({ text }) => /as of ([\d-]+)/.exec(text)![1]);
+  const jobs = '# Jobs\n\n## Now\n\n*As of 2030-01-10.*\n\n- Applied to Comet.';
+  assert.deepEqual(old(jobs, `${jobs}\n- Applied to Orbit on 2030-02-02.`), ['2030-01-10']);
+  assert.deepEqual(old(jobs, `${jobs.replace('01-10', '02-02')}\n- Applied to Orbit on 2030-02-02.`), []);
+  assert.deepEqual(old(jobs, `${jobs}\n- Starts on 2030-05-01.`), []); // a plan
+  assert.deepEqual(old(jobs, `${jobs}\n\n## Later\n\n- Sold the car on 2030-02-02.`), []); // another section
+  assert.deepEqual(old('- No car (as of 2030-01-10).', '- No car (as of 2030-01-10).\n- Got a cat 2030-02-02.'), []);
+});
+
+test('an open remark under a changed item is found', () => {
+  const open = (before: string, after: string) => findOpen(change(before, after)).length;
+  const job =
+    '- **Lunar: on hold**\n  - Talked to them.\n    - Asked why. No answer recorded yet.\n- Comet. No answer yet.';
+  assert.equal(open(job, job.replace('on hold', 'cancelled')), 1); // not the other job
+  assert.equal(open(job, `${job}\n- Orbit.`), 0);
+  assert.equal(open(job, job.replace('on hold', 'cancelled').replace(' No answer recorded yet.', '')), 0);
 });
 
 test('only new links to unknown notes are broken', () => {

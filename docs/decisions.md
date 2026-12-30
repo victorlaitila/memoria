@@ -2,6 +2,36 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 18. An independent agent reviews every change before a release
+
+*2026-12-30*
+
+- **Decision:** the `reviewer` agent in `.claude/agents/` reads the uncommitted change with a fresh context and answers OK or CHANGES NEEDED. It changes nothing. After two rounds of fixes, open findings go to the owner. The release skill includes it. Changes reach `main` only through a pull request, which the owner merges, and only `main` is deployed.
+- **Why:** the AI that writes the code also checked it, and the owner had to trust that. The automatic checks can't judge privacy, missing decisions or weakened tests.
+- **Tested:** in a copy with six planted mistakes, of which the automatic checks found none, it found all six. On the real change it found two bugs that the author had missed.
+- **Limits:** it is told not to change anything, but as an agent with a shell it could. An OK is no proof, so tests and the owner's approval of a release stay.
+- **Later:** starting it on GitHub for each pull request, and merging without the owner when it finds nothing. Login, access, sync and the review rules themselves should then still wait for the owner.
+- **Rejected:** a general review tool, which doesn't know this app's rules.
+
+## 17. The reviewer names the source of each new fact, and long reviews are split
+
+*2026-12-30. Changes how decision 11 asks for its answer.*
+
+- **Problem:** the first larger real suggestion had a detail about a company that the user never said. With only a verdict to give, the reviewer passed it. It also gave a false alarm about a plan that simply moves with a new date.
+- **Decision:** for a new line, the reviewer first lists each fact and whether it was said, is old, or comes from nowhere. A long suggestion is split into questions of about 12 new or 36 old lines, asked at the same time. The time limit is now 40 seconds. An answer counts only for the lines that its question asked about, and up to three skipped lines are asked about once more. A suggestion that needs more than six questions is saved as not checked.
+- **Result:** in `npm run eval:review`, it found all 14 mistakes, with no false alarms in 10 good changes. Before that, it missed the made-up detail in both the real suggestion and a new test like it.
+- **Cost:** a normal review uses about 55 neurons, and that large suggestion about 550 instead of 180. The free amount is 10,000 a day.
+- **Limit:** after it was used up, Cloudflare refused requests for longer than the documented reset at midnight UTC. It worked again after about 24 hours.
+
+## 16. Old "as of" dates are an exact check, and a suggestion can have ten changes
+
+*2026-12-30, after the first larger real suggestion*
+
+- **Problem:** the AI tool added new facts to a section that said "As of" an earlier day, was shown that line, and confirmed it as still right. The suggestion also used all five changes that were allowed, so there was no room for more corrections.
+- **Decision:** plain code compares the date with the newest one in the text that the change adds to the same section. The limit is now ten changes.
+- **Also:** an unchanged remark such as "no answer yet" is pointed out when the list item above it changed. The AI tool confirmed one of those as well, and the reviewer missed it in a long note.
+- **Limits:** only dates like 2030-01-10 are compared, and only common English wordings of open remarks are known. A date inside a list item is only about that item, so it is left alone.
+
 ## 15. Only notes are saved in the history
 
 *2026-12-29*

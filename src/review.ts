@@ -1,7 +1,7 @@
 import { parse } from 'yaml';
 import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema, withDate, type Change, type FileChange } from './changes.ts';
-import { addedIn, findBroken, findLost, findMoney, findSecrets } from './checks.ts';
+import { addedIn, findBroken, findLost, findMoney, findOldDates, findOpen, findSecrets } from './checks.ts';
 import type { Connection } from './connections.ts';
 import { localDate } from './dates.ts';
 import { compare, type Row } from './diff.ts';
@@ -148,6 +148,8 @@ export class Review {
           findBroken(after, before, [...names, ...files.map((file) => file.name)]),
         ),
         ...findLost(files),
+        ...findOldDates(files, localDate()),
+        ...findOpen(files),
       ].map(({ text }) => text),
     ];
     for (const { name } of files) {
