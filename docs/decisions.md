@@ -2,6 +2,16 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 19. Cloudflare deploys every merge to main
+
+*2026-12-30*
+
+- **Decision:** Cloudflare watches `main` and runs `cloud/release.sh` after every merge. It runs the tests, deploys, checks from outside that the version is closed to others, and goes back to the previous version if it isn't. Other branches are never built.
+- **Why:** the manual steps were easy to forget, and the online version could differ from `main`.
+- **What it means for security:** whoever can merge to `main` can change the online version, and so reach the notes. The protection of `main` and the owner's GitHub login now guard the vault too.
+- **Limits:** a faulty version can be online for up to about half a minute before it is taken back. The check doesn't know which version answers, so it has to pass three times in that time, and a short network problem can take back a good version. The check covers access, not every function. The Mac app is still updated by hand.
+- **Rejected:** GitHub Actions. It would need a Cloudflare key stored on GitHub that can replace the online version, and its logs are public in a public repository.
+
 ## 18. An independent agent reviews every change before a release
 
 *2026-12-30*

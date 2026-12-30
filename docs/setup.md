@@ -76,6 +76,19 @@ To put it online:
 3. Run `npm run deploy`, then `node check.ts <address>` to check that it is closed to others.
 4. Connect ChatGPT or Claude to `<address>/mcp`.
 
+To deploy every merge to `main` automatically, connect the repository in the Worker's settings at Cloudflare, under **Builds**:
+
+| Setting | Value |
+|---|---|
+| Branch | `main` |
+| Root directory | `cloud` |
+| Build command | empty |
+| Deploy command | `npm run release` |
+| Builds for other branches | off |
+| Build variable `PUBLIC_URL` | your address |
+
+`cloud/release.sh` tests, deploys and checks the new version, and goes back to the previous one if it isn't closed to others. Changed settings still need `npm run deploy` once.
+
 To sync with the Mac, add the hash of a random key to the settings, and start the dashboard with `--sync <address>`. See `.dev.vars.example`.
 
 ## Good to know
