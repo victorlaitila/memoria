@@ -97,7 +97,21 @@ To deploy every merge to `main` automatically, connect the repository in the Wor
 
 `cloud/release.sh` tests, deploys and checks the new version, and goes back to the previous one if it isn't closed to others. Changed settings still need `npm run deploy` once.
 
-To sync with the Mac, add the hash of a random key to the settings, and start the dashboard with `--sync <address>`. See `.dev.vars.example`.
+To sync with a Mac, keep a random key in `~/.config/memoria/sync.key` and add its hash to the settings, see `.dev.vars.example`. Then install the daily sync:
+
+```bash
+mac/install-sync.sh --vault /path/to/vault --sync https://your-address
+```
+
+It runs at 12:00 and at login, and replaces the Mac app. If the Mac is asleep at 12:00, it runs when the Mac wakes up. A notification tells if something is wrong or needs your decision. To sync at once, or to decide:
+
+```bash
+~/.config/memoria/sync
+```
+
+The sync uses its own copy of the code, so install it again after an update. The options are in `~/.config/memoria/sync`. The log is `~/Library/Logs/memoria-sync.log`.
+
+To remove it, run `launchctl bootout gui/$(id -u)/local.memoria.sync` and delete `~/Library/LaunchAgents/local.memoria.sync.plist`.
 
 ## Good to know
 
