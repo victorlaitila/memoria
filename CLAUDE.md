@@ -12,7 +12,16 @@ Record every important decision about the app in [docs/decisions.md](docs/decisi
 - Only made-up notes and people in code, tests, docs and demos. Nothing about the real user or their vault, including names, addresses and settings. Real settings live in files that git ignores.
 - Never print or commit keys.
 - Never push to `main`. Every change goes through a pull request, which the owner merges.
+- Reliability comes before new features. A fix must not add complexity that causes new kinds of problems.
 - Add as little code as possible: no new dependency or option without a need.
+- Some tests use up daily limits, such as those with the second AI. Run them when they are needed, not out of habit.
+- Nothing important may exist only in a chat. Before a longer chat ends, save new rules, decisions, scripts and open work where the next one finds them.
+
+## Look and texts
+
+- The dashboard is black with a soft mint green, rounded, minimal and clean. No blue or purple, and nothing that looks like a generic AI-made page. It has to be easy to read and work on every device.
+- Write in simple language, in the dashboard and in the documents.
+- Public texts give no exact costs, no weak test results and no "built with" lines about AI tools.
 
 ## Checks
 

@@ -57,7 +57,8 @@ The important choices behind Memoria, newest first. Each says what was decided, 
 - **Decision:** the `reviewer` agent in `.claude/agents/` reads the uncommitted change with a fresh context and answers OK or CHANGES NEEDED. It changes nothing. After two rounds of fixes, open findings go to the owner. The release skill includes it. Changes reach `main` only through a pull request, which the owner merges, and only `main` is deployed.
 - **Why:** the AI that writes the code also checked it, and the owner had to trust that. The automatic checks can't judge privacy, missing decisions or weakened tests.
 - **Tested:** in a copy with six planted mistakes, of which the automatic checks found none, it found all six. On the real change it found two bugs that the author had missed.
-- **Limits:** it is told not to change anything, but as an agent with a shell it could. An OK is no proof, so tests and the owner's approval of a release stay.
+- **Changed 2026-12-31:** the script `review.sh` in the release skill runs the agent on a temporary copy, with only the commands it needs and no connected tools. It has no editing tools and no connection to real notes, and other checks can run meanwhile. Rejected: letting it write and run its own scripts, because following the code has been enough and the freedom would be greater than the need.
+- **Limits:** the copy is not a locked room. The tests it runs are ordinary programs, and some git commands can write a file, so it is still also told not to change anything. An OK is no proof, so tests and the owner's approval of a release stay.
 - **Later:** starting it on GitHub for each pull request, and merging without the owner when it finds nothing. Login, access, sync and the review rules themselves should then still wait for the owner.
 - **Rejected:** a general review tool, which doesn't know this app's rules.
 
