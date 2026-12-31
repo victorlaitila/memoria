@@ -2,6 +2,15 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 23. Plain code checks the structure of all notes
+
+*2026-12-31*
+
+- **Decision:** the dashboard looks through all notes each time it loads them, and lists what is wrong with their structure on the Home page: links that lead nowhere, notes that nothing links to, two notes with the same name, unreadable details and table rows outside a table. It changes nothing.
+- **Why:** the checks on a suggestion only see that change. Edits made by hand, synced notes and larger imports can break something elsewhere. Working it out each time means there is nothing to start, store or keep up to date.
+- **Limits:** it doesn't know whether a fact is true or in the right note. AI tools never see the result, because it can name notes that are hidden from them.
+- **Rejected:** correcting problems automatically, because a wrong correction would be harder to notice than the problem.
+
 ## 22. Related lines are asked about once
 
 *2026-12-31, changes a part of 10*

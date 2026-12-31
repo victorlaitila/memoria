@@ -21,6 +21,8 @@ export type Note = {
   updated?: string;
   sources: string[];
   related: string[];
+  /** The notes that `sources`, `related` and other metadata link to. */
+  metaLinks: string[];
   keywords: string[];
   body: string;
   sections: Section[];
@@ -101,6 +103,7 @@ export function parseNote(path: string, raw: string): Note {
     updated: text(meta.updated),
     sources: strings(meta.sources).map(unlink),
     related: strings(meta.related).map(unlink),
+    metaLinks: linksIn(match?.[1] ?? ''),
     keywords: [...strings(meta.aliases), ...strings(meta.tags)],
     body,
     sections: splitSections(body, name),

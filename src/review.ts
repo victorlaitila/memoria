@@ -10,6 +10,7 @@ import type { History } from './history.ts';
 import { search } from './search.ts';
 import type { Keep, Sync } from './sync.ts';
 import { waitingIn } from './suggestions.ts';
+import { findProblems } from './health.ts';
 import { frontmatterLength, linkName, linksIn, normalise, sectionNames, type Note, type Vault } from './vault.ts';
 
 export type Preview = {
@@ -213,6 +214,7 @@ export class Review {
       notes,
       connections: await this.connections(all),
       history: await this.history.recent(),
+      problems: findProblems(all),
       sync: this.syncState(),
     };
   }

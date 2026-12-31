@@ -75,6 +75,10 @@ sequenceDiagram
 - The second AI (`src/reviewer.ts`) looks for outdated lines, contradictions and made-up details. It runs only in the online version, sees the changed notes and the related lines without the names of hidden notes, and can't change anything. If it doesn't answer, the suggestion is saved and marked as not checked.
 - Suggestions are never searchable, so unreviewed text can't come back as if it were a fact.
 
+## Health check
+
+The dashboard also checks the structure of all notes (`src/health.ts`), wherever a change came from. The Home page lists what needs attention, such as a link that leads nowhere, and nothing when all is well. Only the user sees it.
+
 ## Sync
 
 The Mac starts every sync. It remembers each note as it was when both sides last agreed (the base), and compares both sides with that.
@@ -118,5 +122,5 @@ Why it is built this way, and what was rejected: [decisions](decisions.md).
 ## Not built yet
 
 - Renaming and deleting notes in the dashboard, and creating them without a suggestion
-- Different access for different AI tools online: they all share one list of folders
+- Different access for every AI tool online: ChatGPT and Claude share one list of folders
 - One model that turns plain-text suggestions into exact changes

@@ -12,7 +12,7 @@ import { compare } from '../src/diff.ts';
 import type { Preview, Waiting } from '../src/review.ts';
 import { copyFixtures } from './fixtures.ts';
 
-type State = { waiting: Waiting[]; history: HistoryItem[]; error?: string };
+type State = { problems: { path: string; text: string }[]; waiting: Waiting[]; history: HistoryItem[]; error?: string };
 const SRC = join(import.meta.dirname, '../src');
 const ROBOT = 'Projects/Plant Watering Robot.md';
 let vault: string;
@@ -94,6 +94,11 @@ const replace = (replaces: string, text: string) => ({
   note: 'Plant Watering Robot',
   replaces,
   text,
+});
+
+test('the dashboard lists problems in the structure of the notes', async () => {
+  const { problems } = await state();
+  assert.ok(problems.some(({ path, text }) => path === ROBOT && text.includes('"Old Source"')));
 });
 
 test('approving saves exactly what was shown, and undo restores it', async () => {

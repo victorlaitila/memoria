@@ -148,6 +148,7 @@ const clashes = () => state.sync?.clashes ?? [];
 const toReview = () => state.waiting.length + clashes().length;
 
 // ---- Home
+const SHOWN_PROBLEMS = 6;
 function home() {
   const count = toReview();
   const links = new Set(
@@ -165,7 +166,11 @@ function home() {
       'header',
       {},
       heading(
-        count ? `${plural(count, clashes().length ? 'thing' : 'suggestion')} to review` : 'Everything is up to date',
+        count
+          ? `${plural(count, clashes().length ? 'thing' : 'suggestion')} to review`
+          : state.problems.length
+            ? 'Nothing to review'
+            : 'Everything is up to date',
       ),
       el(
         'p',
@@ -175,6 +180,16 @@ function home() {
       count > 0 &&
         el('div', { className: 'actions' }, el('a', { className: 'pill main', href: address('inbox') }, 'Review')),
     ),
+    state.problems.length > 0 &&
+      block(
+        'Worth fixing',
+        state.problems.slice(0, SHOWN_PROBLEMS).map(({ path, text }) => {
+          const note = state.notes.find((entry) => entry.path === path);
+          return noteLine(note, text);
+        }),
+        state.problems.length > SHOWN_PROBLEMS &&
+          el('div', { className: 'line quiet' }, `And ${state.problems.length - SHOWN_PROBLEMS} more`),
+      ),
     recent.length > 0 &&
       block(
         'Recently updated',
