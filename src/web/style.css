@@ -601,10 +601,6 @@ textarea {
   font-weight: 500;
   white-space: nowrap;
 }
-.tag.full {
-  background: rgb(143 229 180 / 0.16);
-  color: #c3f4d7;
-}
 dl {
   margin: 1.1rem 0 0;
   display: grid;

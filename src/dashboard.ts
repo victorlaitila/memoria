@@ -62,7 +62,7 @@ try {
     run();
     setInterval(run, 60_000).unref();
   }
-  const files: Record<string, [string, string]> = {
+  const pages: Record<string, [string, string]> = {
     '/': ['web/index.html', 'text/html; charset=utf-8'],
     '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
     '/app.js': ['web/app.js', 'text/javascript; charset=utf-8'],
@@ -71,6 +71,15 @@ try {
     '/icon.svg': ['web/icon.svg', 'image/svg+xml'],
     '/apple-touch-icon.png': ['web/apple-touch-icon.png', 'image/png'],
   };
+  // Read once, so the page always fits the running program, also when the files are updated.
+  const files = Object.fromEntries(
+    await Promise.all(
+      Object.entries(pages).map(
+        async ([path, [file, type]]) =>
+          [path, { type, content: await readFile(join(import.meta.dirname, file)) }] as const,
+      ),
+    ),
+  );
 
   const server = createServer(async (request, response) => {
     const send = (status: number, body: unknown) =>
@@ -84,8 +93,7 @@ try {
         return send(403, { error: 'Not allowed.' });
       const path = request.url ?? '/';
       if (request.method === 'GET' && Object.hasOwn(files, path)) {
-        const [file, type] = files[path]!;
-        const content = await readFile(join(import.meta.dirname, file));
+        const { type, content } = files[path]!;
         return response.writeHead(200, { 'content-type': type }).end(content);
       }
       if (!path.startsWith('/api/')) return send(404, { error: 'Not found.' });
