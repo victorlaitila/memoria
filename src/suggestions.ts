@@ -3,13 +3,14 @@ import type { Change } from './changes.ts';
 import { localDate } from './dates.ts';
 import type { Files } from './files.ts';
 
-/** `checked` has the related lines that the AI tool says are still right, `review` what a second AI found, or "failed" if it couldn't check. */
+/** `checked` has the related lines that the AI tool says are still right, `unchecked` those it didn't answer for, `review` what a second AI found, or "failed" if it couldn't check. */
 export type Suggestion = {
   title: string;
   content: string;
   note?: string;
   changes?: Change[];
   checked?: { place: string; line: string }[];
+  unchecked?: { place: string; line: string }[];
   review?: string[] | 'failed';
 };
 
@@ -45,7 +46,7 @@ export class Inbox {
     this.client = client;
   }
 
-  async add({ title, content, note, changes, checked, review }: Suggestion): Promise<string> {
+  async add({ title, content, note, changes, checked, unchecked, review }: Suggestion): Promise<string> {
     const waiting = (await waitingIn(this.files, this.folder)).length;
     if (waiting >= MAX_WAITING)
       throw new Error(`${waiting} suggestions are already waiting. The user has to review them first.`);
@@ -66,6 +67,7 @@ export class Inbox {
       ...(note && { for: oneLine(note) }),
       ...(changes && { changes }),
       ...(checked && { checked }),
+      ...(unchecked?.length && { unchecked }),
       ...(review && { review }),
     });
     // Quoted, so the text can't pass for metadata, headings or a reviewed note.

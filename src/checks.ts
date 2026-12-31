@@ -82,7 +82,7 @@ export function findLost(files: FileChange[]): Point[] {
 /** Remarks like "As of 2030-01-10" about a whole section that got newer news. In a list item, the date is only about that item. */
 export const findOldDates = (files: FileChange[], today: string): Point[] =>
   unique(
-    files.flatMap(({ before, after }) => {
+    files.flatMap(({ name, before, after }) => {
       const sections: Row[][] = [[]];
       for (const row of diff(bodyOf(before), bodyOf(after))) {
         if (row.kind !== 'remove' && /^#{1,6}\s/.test(row.text)) sections.push([]);
@@ -95,13 +95,15 @@ export const findOldDates = (files: FileChange[], today: string): Point[] =>
           .filter((date) => date <= today) // a plan for later says nothing about when the note was right
           .sort()
           .at(-1);
+        const heading = rows.map(({ text }) => /^#{1,6}\s+(.*)$/.exec(text)?.[1]).find(Boolean);
+        const place = !heading || heading === name ? name : `${name} > ${heading}`;
         return rows
           .filter(({ kind, text }) => kind === 'same' && !/^\s*(?:[-*+]|\d+[.)])\s/.test(text))
           .flatMap(({ text }) => /\bas of (\d{4}-\d{2}-\d{2})\b/i.exec(text)?.[1] ?? [])
           .filter((date) => news && date < news)
           .map(
             (date) =>
-              `A section says "as of ${date}", but now also has news from ${news}. Correct what is no longer right in that section, then change its date.`,
+              `${place} says "as of ${date}", but now also has news from ${news}. Correct what is no longer right in that section, then change its date.`,
           );
       });
     }),

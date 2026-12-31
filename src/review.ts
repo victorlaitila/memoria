@@ -26,6 +26,7 @@ export type Waiting = {
   note?: string;
   changes: Change[];
   checked?: { place: string; line: string }[];
+  unchecked?: { place: string; line: string }[];
   review?: string[] | 'failed';
   preview?: Preview;
   problem?: string;
@@ -114,6 +115,7 @@ export class Review {
       note: data.for === undefined ? undefined : String(data.for),
       changes: changes?.success ? changes.data : [],
       checked: checkedSchema.optional().catch(undefined).parse(data.checked),
+      unchecked: checkedSchema.optional().catch(undefined).parse(data.unchecked),
       review: reviewSchema.optional().catch(undefined).parse(data.review),
       problem,
     };

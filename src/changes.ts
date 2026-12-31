@@ -20,7 +20,7 @@ export const changesSchema = z
       action: z
         .enum(['add', 'replace', 'create'])
         .describe(
-          'add puts text at the end of a section. replace swaps existing text for new text. create makes a new note, only for a topic that has none.',
+          'add puts text at the end of a section, or a new section at the end of a note. replace swaps existing text for new text. create makes a new note, only for a topic that has none.',
         ),
       note: z
         .string()
@@ -42,7 +42,7 @@ export const changesSchema = z
         .max(300)
         .optional()
         .describe(
-          'For add: the section heading, as shown by search after the note name. Leave it out only if the note has no headings.',
+          'For add: the section heading, as shown by search after the note name. Leave it out for a new section, or if the note has no headings.',
         ),
       replaces: z
         .string()
@@ -56,7 +56,7 @@ export const changesSchema = z
         .min(1)
         .max(4000)
         .describe(
-          'The new Markdown text, in the style of the note around it. No headings, except ## and ### for create.',
+          'The new Markdown text, in the style of the note around it. No headings, except ## and ### for create, and for add when the text is a new section that starts with its ## heading.',
         ),
     }),
   )
@@ -76,6 +76,8 @@ export class ChangeError extends Error {}
 
 const isList = (line: string) => /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
 const isTable = (line: string) => line.trimStart().startsWith('|');
+/** Only rows. A whole new table also has a line like "| --- | --- |". */
+const areRows = (text: string) => text.split('\n').every((line) => isTable(line) && !/^[\s|:-]+$/.test(line));
 
 /** Adds text at the end of a section, or of the whole note if it has no sections. */
 function addToSection(content: string, noteName: string, section: string | undefined, text: string) {
@@ -85,12 +87,15 @@ function addToSection(content: string, noteName: string, section: string | undef
   const { start, end } = section ? sections[findSection(sections, section)]! : { start: -1, end: lines.length };
   let last = end - 1;
   while (last > start && !lines[last]!.trim()) last--;
+  // Rows belong in the section's table, also when there is text after it.
+  const table = areRows(text) ? lines.slice(0, last + 1).findLastIndex(isTable) : -1;
+  if (table > start) last = table;
 
   const above = lines[last] ?? '';
   const first = text.split('\n')[0]!;
   // List items and table rows continue the block above. Anything else starts a new paragraph.
   const continues =
-    last > start && ((isList(first) && (isList(above) || /^\s+\S/.test(above))) || (isTable(first) && isTable(above)));
+    last > start && ((isList(first) && (isList(above) || /^\s+\S/.test(above))) || (areRows(text) && isTable(above)));
   const below = lines.slice(last + 1);
   if (below[0]?.trim()) below.unshift('');
   return (
@@ -164,7 +169,10 @@ export async function applyChanges(
   const created = new Map<string, FileChange>();
   for (const change of changes) {
     const { action, note: wanted, section, replaces, text } = change;
-    if (text.includes(HIDDEN)) throw new ChangeError(`The new text contains ${HIDDEN}. Leave that part out.`);
+    if (text.includes(HIDDEN))
+      throw new ChangeError(
+        `The new text contains ${HIDDEN}. Links to hidden notes stay as they are, so replace only the part of the line before or after them.`,
+      );
     if ((text.match(/^\s*(```|~~~)/gm)?.length ?? 0) % 2)
       throw new ChangeError('The new text has a code block that is not closed.');
     if (action === 'create') {
@@ -180,7 +188,11 @@ export async function applyChanges(
     if (found.length > 1)
       throw new ChangeError(`Several notes match "${wanted}". Use the path: ${found.map((n) => n.path).join(', ')}`);
     const note = found[0]!;
-    if (/^#{1,6}\s/m.test(withoutCode(text))) throw new ChangeError('The new text cannot contain headings.');
+    const isNewSection = action === 'add' && !section && /^##\s/.test(text);
+    if ((isNewSection ? /^(?:#|#{4,6})\s/m : /^#{1,6}\s/m).test(withoutCode(text)))
+      throw new ChangeError(
+        'The new text cannot contain headings, except when add makes a new section: then leave section out, start the text with ## and its name, and use only ## and ###.',
+      );
 
     let file = files.get(note.path);
     if (!file) {
@@ -192,12 +204,19 @@ export async function applyChanges(
     }
     if (action === 'add') {
       const names = sectionNames(note);
-      if (!section && names.length)
+      if (isNewSection) {
+        // Compared with what the tool can see, or the answer could confirm a guessed name of a hidden note.
+        const headings = splitSections(text, note.name).flatMap(({ level, path }) =>
+          level === 2 ? (path.at(-1) ?? []) : [],
+        );
+        if (headings.some((heading) => findSection(note.sections, heading) >= 0))
+          throw new ChangeError(`"${note.name}" already has a section with that name. Add to that one.`);
+      } else if (!section && names.length)
         throw new ChangeError(`Say which section of "${note.name}" to add to: ${names.join('; ')}`);
       if (section && findSection(note.sections, section) < 0) {
         throw new ChangeError(
           names.length
-            ? `"${note.name}" has no section "${section}". Sections: ${names.join('; ')}`
+            ? `"${note.name}" has no section "${section}". Sections: ${names.join('; ')}. For a new one, leave section out and start the text with ## and its name.`
             : `"${note.name}" has no sections, so leave section out.`,
         );
       }
@@ -210,7 +229,7 @@ export async function applyChanges(
       const at = replaces.includes(COVER) ? -1 : covered.indexOf(replaces);
       if (at < 0)
         throw new ChangeError(
-          `The text to replace is not in "${note.name}". Read the note again and copy it exactly, without any ${HIDDEN}.`,
+          `The text to replace is not in "${note.name}". Read the note again and copy it exactly. If the line has a ${HIDDEN}, replace only the part before or after it.`,
         );
       if (covered.includes(replaces, at + 1))
         throw new ChangeError(`The text to replace appears more than once in "${note.name}". Copy a longer part.`);

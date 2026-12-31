@@ -65,7 +65,9 @@ sequenceDiagram
 
 - If the note changed after the user saw it, nothing is saved and the new result is shown first.
 - If the AI couldn't say exactly where the text belongs, the user chooses the note and section.
-- Finding those lines is a word search (`src/related.ts`). Judging them is up to the AI, which knows the conversation.
+- Finding those lines is a word search (`src/related.ts`). Judging them is up to the AI, which knows the conversation. It is asked once. Lines that it skips, or that come up later, are listed on the approval screen.
+- A suggestion can add to a section, replace text, add a new section at the end of a note, or create a note.
+- The log says what happened to each suggestion, such as saved, sent back or refused and why. It never has names or text from the notes.
 - Links to hidden notes are locked. A change can't touch them, and a guess about what they say gets the same answer whether it is right or wrong.
 - New notes are shown line by line like other changes, with link addresses, so nothing in them is out of sight.
 - A new note goes in a folder that the AI can already see. Memoria writes its metadata, and undoing removes it, unless something was written in it since.

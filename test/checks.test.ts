@@ -49,6 +49,15 @@ test('an old "as of" date is found when its section gets newer news', () => {
   assert.deepEqual(old('- No car (as of 2030-01-10).', '- No car (as of 2030-01-10).\n- Got a cat 2030-02-02.'), []);
 });
 
+test('two sections with the same old date get their own warnings', () => {
+  const jobs = '# Jobs\n\n## Now\n\n*As of 2030-01-10.*\n\n## Later\n\n*As of 2030-01-10.*';
+  const both = jobs.replace('\n\n## Later', '\n\nMoved 2030-02-02.\n\n## Later') + '\n\nMoved 2030-02-02.';
+  const found = findOldDates(change(jobs, both), '2030-02-03');
+  assert.equal(new Set(found.map(({ id }) => id)).size, 2);
+  assert.match(found[0]!.text, / > Now says /);
+  assert.match(found[1]!.text, / > Later says /);
+});
+
 test('an open remark under a changed item is found', () => {
   const open = (before: string, after: string) => findOpen(change(before, after)).length;
   const job =
