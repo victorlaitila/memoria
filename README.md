@@ -27,7 +27,7 @@ The app works with any folder of Markdown files. All names and notes in this rep
 
 An AI often updates one line and leaves three others that now contradict it. So before a suggestion reaches the inbox:
 
-1. **Related lines:** Memoria finds other lines that the news could make wrong. The AI has to correct or confirm each one.
+1. **Related lines:** Memoria finds other lines that the news could make wrong. The AI is asked once to correct or confirm each one, and you see any that it skipped.
 2. **Exact checks:** plain code catches what an AI easily misses, such as numbers and links that got lost. Sensitive details, such as passwords, are refused.
 3. **A second AI:** a separate model gives a verdict on every line, and the first AI gets one chance to fix what it finds.
 

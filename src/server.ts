@@ -40,6 +40,10 @@ const readOnly = { readOnlyHint: true, openWorldHint: false };
 const reply = (text: string): CallToolResult => ({ content: [{ type: 'text', text }] });
 const failure = (text: string): CallToolResult => ({ ...reply(text), isError: true });
 
+/** What happened to a suggestion, to find out later why one didn't arrive. Never what it says or which notes it is about. */
+const log = (result: string) => console.error('[memoria] suggestion', result);
+const withoutNames = (message: string) => message.replace(/"[^"]*"/g, '"…"').split(/[.:](?:\s|$)/)[0];
+
 const statusOf = (note: Note) => (note.type === 'system' ? 'system' : (note.status ?? 'no status'));
 const sourcesOf = (note: Note, max: number) => {
   if (!note.sources.length) return 'none listed';
@@ -267,35 +271,49 @@ export function createServer(vault: Vault, inbox?: Inbox, ask?: Ask) {
         try {
           // Before anything else, so these don't reach the inbox or the second AI.
           const secrets = [...new Set(textsOf(suggestion).flatMap(findSecrets))];
-          if (secrets.length)
+          if (secrets.length) {
+            log('refused, private details');
             return failure(
               `Nothing was saved. This looks like it has ${secrets.join(' and ')}, which must never be stored. Leave it out everywhere, also from content, and tell the user.`,
             );
+          }
           const { files, related, points } = await check(vault, suggestion);
           const isOpen = ({ id }: { id: string }) => !stillRight.includes(id);
-          if (points.some(isOpen) || related.some(isOpen))
-            return reply(
-              askAbout(
-                points.filter(isOpen),
-                related.filter(isOpen),
-                files.length > 0 && files.every(({ before }) => before),
-              ),
-            );
+          // Corrections can bring up new lines. Asking about those too could go on and on, so the user sees them instead.
+          const isAnswered = related.some((line) => !isOpen(line));
+          const open = { points: points.filter(isOpen), related: isAnswered ? [] : related.filter(isOpen) };
+          if (open.points.length || open.related.length) {
+            log(`sent back, ${open.points.length} points and ${open.related.length} related lines`);
+            return reply(askAbout(open.points, open.related, files.length > 0 && files.every(({ before }) => before)));
+          }
           const review =
             ask && files.length
               ? ((await reviewSuggestion(ask, vault, suggestion, files, related)) ?? 'failed')
               : undefined;
           const code = reviewCode(suggestion.title);
-          if (Array.isArray(review) && review.length && !stillRight.includes(code))
+          if (Array.isArray(review) && review.length && !stillRight.includes(code)) {
+            log(`sent back, the second AI found ${review.length} problems`);
             return reply(askToFix(review, code));
+          }
+          const lines = (which: Related[]) => which.map(({ place, line }) => ({ place, line }));
+          const title = await inbox.add({
+            ...suggestion,
+            checked: lines(related.filter((line) => !isOpen(line))),
+            unchecked: lines(related.filter(isOpen)),
+            review,
+          });
+          log(`saved, second AI ${review ? (review === 'failed' ? 'did not answer' : 'answered') : 'not asked'}`);
           return reply(
-            `Saved the suggestion "${await inbox.add({ ...suggestion, checked: related.map(({ place, line }) => ({ place, line })), review })}". Tell the user it is waiting for their approval and is not in their notes yet.`,
+            `Saved the suggestion "${title}". Tell the user it is waiting for their approval and is not in their notes yet.`,
           );
         } catch (error) {
-          if (error instanceof ChangeError)
+          if (error instanceof ChangeError) {
+            const isUnclear = suggestion.changes?.some(({ note, section }) => `${note}${section}`.includes('"'));
+            log(`refused, ${isUnclear ? 'a name has quotes' : withoutNames(error.message)}`);
             return failure(
               `Nothing was saved. ${error.message} Fix it and try again, or send the suggestion without changes.`,
             );
+          }
           console.error('[memoria] could not save a suggestion:', error);
           const known = error instanceof Error && !('code' in error);
           return failure(

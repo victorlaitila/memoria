@@ -559,6 +559,27 @@ function startEditing(item) {
   render();
 }
 
+/** Related lines of a suggestion, folded away under a summary. */
+const lineList = (lines, summary) =>
+  lines?.length > 0 &&
+  el(
+    'details',
+    { className: 'quiet' },
+    el('summary', {}, summary(plural(lines.length, 'related line'))),
+    lines.map(({ place, line }) =>
+      el(
+        'div',
+        { className: 'line' },
+        el(
+          'div',
+          {},
+          place,
+          el('div', { className: 'quiet' }, inline(line.replace(/^\s*[-*+]\s+/, ''), noteAddress, true)),
+        ),
+      ),
+    ),
+  );
+
 function suggestion(item) {
   const count = state.waiting.length;
   const index = state.waiting.indexOf(item);
@@ -667,28 +688,11 @@ function suggestion(item) {
                 : item.review?.map((text) =>
                     el('p', { className: 'notice' }, 'Second AI: ', inline(text, noteAddress, true)),
                   )),
-          item.checked?.length > 0 &&
-            el(
-              'details',
-              { className: 'quiet' },
-              el(
-                'summary',
-                {},
-                `${item.from} checked ${plural(item.checked.length, 'related line')} that ${item.checked.length === 1 ? 'stays' : 'stay'} the same`,
-              ),
-              item.checked.map(({ place, line }) =>
-                el(
-                  'div',
-                  { className: 'line' },
-                  el(
-                    'div',
-                    {},
-                    place,
-                    el('div', { className: 'quiet' }, inline(line.replace(/^\s*[-*+]\s+/, ''), noteAddress, true)),
-                  ),
-                ),
-              ),
-            ),
+          lineList(item.unchecked, (count) => `${item.from} didn't check ${count}`),
+          lineList(
+            item.checked,
+            (count) => `${item.from} checked ${count} that ${item.checked.length === 1 ? 'stays' : 'stay'} the same`,
+          ),
           el('div', { className: 'actions' }, buttons),
         ],
   );

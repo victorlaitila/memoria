@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { suite, test } from 'node:test';
-import type { Change } from '../src/changes.ts';
+import { applyChanges, type Change } from '../src/changes.ts';
 import { merge } from '../src/diff.ts';
 import { DiskFiles, type Files } from '../src/files.ts';
 import { GitHistory, type History } from '../src/history.ts';
@@ -56,6 +56,36 @@ for (const [name, open] of Object.entries(stores)) {
       };
       return { files, history, review, inbox, approve, close };
     }
+
+    test('rows go in the table, and a note can get a new section', async () => {
+      const { files, approve, close } = await start();
+      const path = 'Projects/Areas.md';
+      const table = '| Area | Note |\n| --- | --- |\n| Food | Tea |';
+      await files.create(path, `# Areas\n\n## List\n\n${table}\n\nLeft out: money.\n`);
+      await approve([add('Areas', 'List', '| Scents | Citrus |')]);
+      assert.ok((await files.read(path)).includes(`${table}\n| Scents | Citrus |\n\nLeft out: money.`));
+      await approve([add('Areas', 'List', table.replace('Food', 'Sleep'))]); // a table of its own
+      assert.ok((await files.read(path)).includes(`Left out: money.\n\n${table.replace('Food', 'Sleep')}`));
+
+      const section = (text: string): Change => ({ action: 'add', note: 'Areas', text });
+      await approve([section('## Later\n\n- Travel\n\n### Trips\n\n- Rome')]);
+      assert.ok((await files.read(path)).trimEnd().endsWith('\n\n## Later\n\n- Travel\n\n### Trips\n\n- Rome'));
+      await approve([section('## Even later\n\n### Trips\n\n- Oslo')]); // a name that another section has inside it
+      const before = await files.read(path);
+      for (const [change, reason] of [
+        [section('## later\n\n- Again'), /already has a section/],
+        [section('# Areas\n\n- Again'), /cannot contain headings/],
+        [section('## New\n\n# Big'), /cannot contain headings/],
+        [section('- No heading'), /Say which section/],
+        [add('Areas', 'List', '## New\n\n- In the middle'), /cannot contain headings/],
+      ] as [Change, RegExp][])
+        await assert.rejects(
+          applyChanges(new Vault(files, ['Projects']), [change], { source: 'Test', date: '2030-01-01' }),
+          reason,
+        );
+      assert.equal(await files.read(path), before);
+      await close?.();
+    });
 
     test('an approved suggestion changes the notes, is listed, and can be undone', async () => {
       const { files, review, approve, close } = await start();

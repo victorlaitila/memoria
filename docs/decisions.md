@@ -2,6 +2,16 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 22. Related lines are asked about once
+
+*2026-12-31, changes a part of 10*
+
+- **Decision:** when an AI tool has answered for at least one related line, lines that come up later don't hold the suggestion back. The second AI still sees them, and the approval screen lists the ones that the tool didn't check.
+- **Why:** each correction brought up new lines around it. A small update from ChatGPT got three lists in a row and was never saved. The exact checks still have to be answered every time, because they are few and don't grow like that.
+- **Also:** a suggestion can add a new section at the end of a note, table rows go inside the table, and the log says why a suggestion was refused, without anything from the notes.
+- **Limits:** a careless tool can answer for one line and skip the rest. The user then sees them as not checked. A tool that corrects every listed line, and confirms none, is asked again about new ones. The Mac version has no second AI.
+- **Rejected:** letting a tool send back lines with hidden links, to be filled in by Memoria. It would have loosened the lock from 14. The tool is told to replace only the text around the link.
+
 ## 21. Gemini is recognised by the page that Google makes for it
 
 *2026-12-30, replaces the part of 20 about adding Gemini by hand*

@@ -130,6 +130,50 @@ test('a skipped line is asked about once more', async () => {
   assert.match(saved[0].review[0], /Not any more/);
 });
 
+test('related lines are asked about once, and new ones are left for the user', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const plans = `# Plans\n\n## Now\n\n- Comet job: open.\n- Asked Comet about it.\n\n## Later\n\n- Comet job or a trip.\n- Trip to Rome.\n- Save up first.`;
+  const now = { action: 'replace', note: 'Plans', replaces: '- Comet job: open.', text: '- Comet job: on hold.' };
+  const later = { action: 'replace', note: 'Plans', replaces: '- Comet job or a trip.', text: '- A trip.' };
+  let round = 0;
+  const changes = () => (round++ ? [now, later] : [now]);
+  const { replies, saved } = await suggest(
+    async (_, question) => okTo(question).join('\n'),
+    Object.defineProperty({ content: 'The Comet job is on hold.' }, 'changes', { get: changes, enumerable: true }),
+    { 'A/Plans.md': plans },
+  );
+  assert.equal(replies.length, 2, replies.join('\n---\n'));
+  assert.match(replies[1]!, /^Saved/);
+  const lines = (items: { line: string }[]) => items.map(({ line }) => line);
+  assert.ok(lines(saved[0].checked).includes('- Asked Comet about it.'));
+  assert.ok(lines(saved[0].unchecked).includes('- Save up first.'));
+  const log = logged.mock.calls.map(({ arguments: parts }) => parts.join(' '));
+  assert.match(log[0]!, /sent back, 0 points and \d+ related lines$/);
+  assert.match(log[1]!, /saved, second AI answered$/);
+});
+
+test('the log has the reason for a refusal, but nothing from the notes', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const refused = async (change: object) =>
+    suggest(
+      async () => '',
+      { changes: [{ action: 'add', note: 'Tea', text: '- Oolong.', ...change }] },
+      {
+        'A/Tea times.md': '# Tea times\n\n## Morning: early\n\n- Tea.',
+      },
+    );
+  await refused({ note: 'Secret Friend' });
+  await refused({ note: 'Tea times', section: 'Evening' });
+  await refused({ note: 'Tea times' });
+  await refused({ action: 'create', note: 'Oolong' });
+  await refused({ note: 'Oolong "Best" Tea' });
+  await refused({ text: 'My pin is 1234.' });
+  const log = logged.mock.calls.map(({ arguments: parts }) => parts.join(' ')).join('\n');
+  assert.equal(log.split('\n').length, 6, log);
+  assert.doesNotMatch(log, /Secret|Tea|Oolong|Best|Evening|Morning|1234/);
+  assert.match(log, /No note called "…" is available/);
+});
+
 test('the reviewer sees the change, but no names of hidden notes', async () => {
   let seen = '';
   await suggest(async (_, question) => {
@@ -212,6 +256,18 @@ test('whether a hidden note has the name of a new one does not show', async () =
       .replace(/\[\w{6}\]/g, '');
   };
   assert.equal(await answer('Secret Friend'), await answer('Nobody'));
+});
+
+test('a new section does not tell whether a guessed name of a hidden note is right', async () => {
+  const answer = async (guess: string) => {
+    const { replies } = await suggest(
+      async (_, question) => okTo(question).join('\n'),
+      { changes: [{ action: 'add', note: 'Plans', text: `## Lunch with [[${guess}]]\n\n- Soup.` }] },
+      { 'A/Plans.md': '# Plans\n\n## Lunch with [[Secret Friend]]\n\n- Salad.' },
+    );
+    return replies.map((text) => text.replaceAll(guess, '…').replace(/^\[\w+\]/gm, '[…]'));
+  };
+  assert.deepEqual(await answer('Secret Friend'), await answer('Someone Else'));
 });
 
 test('a link to a hidden note gets the same answer as one to a note that does not exist', async () => {
