@@ -849,7 +849,6 @@ const ABILITIES = {
 
 function connection({ client, tools, started, used, sees }) {
   const seen = new Set(sees);
-  const full = state.notes.every((entry) => !entry.editable || seen.has(entry.path));
   const parts = folders().map((folder) => ({ ...folder, open: folder.notes.filter((entry) => seen.has(entry.path)) }));
   const amount = ({ name, notes, open }) =>
     `${title(name)} (${open.length === notes.length ? `all\u00a0${notes.length}` : `${open.length}\u00a0of\u00a0${notes.length}`})`;
@@ -862,7 +861,7 @@ function connection({ client, tools, started, used, sees }) {
       'div',
       { className: 'top' },
       el('h2', {}, client),
-      el('span', { className: `tag${full ? ' full' : ''}` }, full ? 'Full scope' : 'Limited scope'),
+      el('span', { className: 'tag' }, `${sees.length} of ${plural(state.notes.length, 'note')}`),
     ),
     el(
       'p',
