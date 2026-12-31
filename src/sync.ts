@@ -20,8 +20,8 @@ export interface Remote {
   apply(changes: RemoteChange[]): Promise<void>;
 }
 
-/** A note where the user has to choose. A missing side means that it was deleted there. */
-export type Clash = { path: string; mac?: string; online?: string; version: string };
+/** A note where the user has to choose. A missing side means that it was deleted there. `held` is part of a large deletion, with no edits on the other side. */
+export type Clash = { path: string; mac?: string; online?: string; version: string; held?: true };
 export type Keep = 'mac' | 'online';
 
 const saved = z.object({
@@ -80,7 +80,7 @@ export class Sync {
         (error: unknown) => {
           if (!(error instanceof ChangeError))
             console.error('[memoria] sync:', error instanceof Error ? error.message : error);
-          this.problem = error instanceof ChangeError ? error.message : 'The sync failed. It tries again every minute.';
+          this.problem = error instanceof ChangeError ? error.message : 'The sync failed.';
         },
       )
       .finally(() => (this.running = undefined));
@@ -129,7 +129,7 @@ export class Sync {
     );
     const fetched = isNew.length ? await this.remote.contents(isNew) : {};
     if (isNew.some((path) => fetched[path] === undefined || hash(fetched[path]) !== hashes[path]))
-      throw new ChangeError('The online notes changed during the sync. It tries again in a minute.');
+      throw new ChangeError('The online notes changed during the sync. Sync again.');
     await alone(() => this.combine(state, !earlier, hashes, fetched));
   }
 
@@ -191,7 +191,9 @@ export class Sync {
     );
     const held = new Set(state.held);
     const waiting = new Set(deletions.filter((step) => deletions.length > MAX_DELETIONS || held.has(step.path)));
-    clashes.push(...[...waiting].map(({ path, mac, online, version }) => ({ path, mac, online, version })));
+    clashes.push(
+      ...[...waiting].map(({ path, mac, online, version }) => ({ path, mac, online, version, held: true as const })),
+    );
     this.clashes = clashes.sort((a, b) => a.path.localeCompare(b.path));
     state.held = [...waiting].map((step) => step.path);
     const ready = steps.filter((step) => !waiting.has(step));
@@ -258,11 +260,10 @@ export class OnlineRemote implements Remote {
         headers: { authorization: `Bearer ${this.key}`, 'content-type': 'application/json' },
       });
     } catch {
-      throw new ChangeError("The online version can't be reached. The sync tries again every minute.");
+      throw new ChangeError("The online version can't be reached.");
     }
     if (response.status === 401) throw new ChangeError("The online version doesn't accept this Mac's sync key.");
-    if (response.status === 409)
-      throw new ChangeError('The online notes changed during the sync. It tries again in a minute.');
+    if (response.status === 409) throw new ChangeError('The online notes changed during the sync. Sync again.');
     if (!response.ok) throw new Error(`the online version answered ${response.status} to ${action}`);
     return response.json();
   }

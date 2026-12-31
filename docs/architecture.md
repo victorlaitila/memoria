@@ -24,7 +24,9 @@ flowchart LR
   end
   claude[Claude Code] -->|read and suggest| stdio --> vault
   local --> vault
-  local <-->|sync every minute<br>sync key| worker
+  daily[Daily sync] --> vault
+  local <-.->|old sync, until it is removed| worker
+  daily <-->|sync key| worker
   chatgpt[ChatGPT, Claude] -->|read and suggest<br>OAuth| worker
   phone[Dashboard on the phone] -->|Cloudflare login| worker
   worker --> store
@@ -36,7 +38,7 @@ The Mac and Cloudflare run the same code for searching, suggesting and approving
 |---|---|---|
 | Notes | Files on disk (`DiskFiles`) | SQLite (`SqlStore`) |
 | History | git (`GitHistory`) | SQLite (`SqlStore`) |
-| Starts from | `src/index.ts`, `src/dashboard.ts` | `cloud/src/index.ts` |
+| Starts from | `src/index.ts`, `src/dashboard.ts`, `src/sync-mac.ts` | `cloud/src/index.ts` |
 
 ## From a chat to a changed note
 
@@ -81,7 +83,7 @@ The dashboard also checks the structure of all notes (`src/health.ts`), wherever
 
 ## Sync
 
-The Mac starts every sync. It remembers each note as it was when both sides last agreed (the base), and compares both sides with that.
+The Mac starts every sync: at 12:00, at login, and when the user runs `~/.config/memoria/sync`. The program syncs once and stops. It remembers each note as it was when both sides last agreed (the base), and compares both sides with that.
 
 ```mermaid
 flowchart TD
@@ -89,14 +91,18 @@ flowchart TD
   who -->|one side| copy[Copy it to the other side]
   who -->|both| merge{Different parts<br>of the note?}
   merge -->|yes| combine[Combine them]
-  merge -->|no| ask[The user chooses<br>in the Inbox on the Mac]
+  merge -->|no| ask[The user chooses<br>on the Mac]
   copy --> many{More than five<br>deletions at once?}
   many -->|yes| ask
   many -->|no| save[Save]
   combine --> save
 ```
 
-Both sides check right before writing that the note is still the version that was compared. If not, the next round handles it. What the sync replaces on the Mac stays in the git history. Online changes to files such as `CLAUDE.md` always wait for the user, because AI tools on the Mac follow them.
+Both sides check right before writing that the note is still the version that was compared. If not, the next round handles it. Every sync first saves the edits made on the Mac in the git history, so what it replaces can be found again. Online changes to files such as `CLAUDE.md` always wait for the user, because AI tools on the Mac follow them.
+
+If the user has to choose, or the sync still fails after five tries, a notification on the Mac says so. Running the sync in the Terminal then shows the differences and asks.
+
+The dashboard on the Mac can still sync every minute with `--sync`. The daily sync replaces it, and the two should not be used together.
 
 ## Security
 

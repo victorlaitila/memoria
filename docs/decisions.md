@@ -2,6 +2,19 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 24. The Mac syncs once a day, without an app
+
+*2026-12-31, changes how 7 is started and where the user decides*
+
+- **Decision:** macOS starts a small program at 12:00 and at login. It syncs once and stops. The same program can be run by hand, and then asks about conflicts in the Terminal. How notes are compared and combined stays the same.
+- **Why:** the owner uses only the online dashboard, so the Mac needs just a copy. A program that stops after each sync can't hang or be quit by mistake, and the next start is a fresh one. Syncing every minute was never needed.
+- **Accepted:** up to a day of notes may be missing on the Mac. Edits on the Mac can take as long to reach the online version, and conflicts are a little more likely. Running the sync by hand before and after working with the notes on the Mac avoids both.
+- **Decisions stay on the Mac:** choosing online would let someone who got in there approve their own change to a file like `CLAUDE.md`, see 8.
+- **Own copy of the code:** the program runs from a copy made when it is installed, so unfinished work can't touch real notes. It has to be installed again after an update.
+- **Limits:** if macOS never starts the program, nothing tells the user.
+- **Rejected:** a running program that waits for the next sync, a window for decisions, and showing the last sync online. Each adds parts for something rare.
+- **Next:** the dashboard on the Mac, its app and its conflict screen are removed when the daily sync has proved reliable.
+
 ## 23. Plain code checks the structure of all notes
 
 *2026-12-31*
