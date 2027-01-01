@@ -2,13 +2,11 @@ import { parse } from 'yaml';
 import * as z from 'zod';
 import { applyChanges, ChangeError, changesSchema, withDate, type Change, type FileChange } from './changes.ts';
 import { addedIn, findBroken, findLost, findMoney, findOldDates, findOpen, findSecrets } from './checks.ts';
-import type { Connection } from './connections.ts';
 import { localDate } from './dates.ts';
 import { compare, type Row } from './diff.ts';
 import { hash } from './hash.ts';
 import type { History } from './history.ts';
 import { search } from './search.ts';
-import type { Keep, Sync } from './sync.ts';
 import { waitingIn } from './suggestions.ts';
 import { findProblems } from './health.ts';
 import { frontmatterLength, linkName, linksIn, normalise, sectionNames, type Note, type Vault } from './vault.ts';
@@ -32,6 +30,9 @@ export type Waiting = {
   preview?: Preview;
   problem?: string;
 };
+
+/** One AI tool, with the paths of the notes it can read. */
+export type Connection = { client: string; tools: string[]; started: string; used?: string; sees: string[] };
 
 const checkedSchema = z.array(z.object({ place: z.string(), line: z.string() }));
 const reviewSchema = z.union([z.literal('failed'), z.array(z.string())]);
@@ -58,7 +59,6 @@ export class Review {
   private readonly folder: string;
   private readonly history: History;
   private readonly connections: (notes: Note[]) => Promise<Connection[]>;
-  private readonly sync?: Sync;
   private queue: Promise<unknown> = Promise.resolve();
 
   /** `vault` holds the notes that approved suggestions may change, `reader` everything the user can read. */
@@ -68,9 +68,7 @@ export class Review {
     folder: string,
     history: History,
     connections: (notes: Note[]) => Promise<Connection[]>,
-    sync?: Sync,
   ) {
-    this.sync = sync;
     this.vault = vault;
     this.reader = reader;
     this.folder = folder;
@@ -215,27 +213,7 @@ export class Review {
       connections: await this.connections(all),
       history: await this.history.recent(),
       problems: findProblems(all),
-      sync: this.syncState(),
     };
-  }
-
-  private syncState() {
-    if (!this.sync) return undefined;
-    const { clashes, ...status } = this.sync.status();
-    // Marked as changes from the online version to the one on the Mac.
-    const shown = clashes.map(({ path, mac, online, version }) => ({
-      ...marked({ path, name: path.split('/').at(-1)!.replace(/\.md$/, ''), before: online ?? '', after: mac ?? '' }),
-      version,
-      deleted: mac === undefined ? 'mac' : online === undefined ? 'online' : undefined,
-    }));
-    return { ...status, clashes: shown };
-  }
-
-  /** The user's choice for notes that changed both on the Mac and online. */
-  async resolve(chosen: { path: string; version: string }[], keep: Keep) {
-    if (!this.sync) throw new ChangeError('This version has no sync.');
-    await this.sync.resolve(chosen, keep);
-    await this.sync.run((work) => this.inOrder(work));
   }
 
   /** One note as text, for reading in the dashboard. */

@@ -29,7 +29,7 @@ async function start(notes: Record<string, string> = {}) {
     await online.apply([{ path, before: now === undefined ? null : hash(now), content: text }]);
   };
   const run = async () => {
-    await sync.run((work) => work());
+    await sync.run();
     return sync.status();
   };
   const all = async (side: typeof mac | typeof online) =>
@@ -166,7 +166,7 @@ test('a note saved during the sync is not overwritten', async () => {
     if (++reads === 2) await mac.write('n.md', 'a\nb\nc\nD');
     return read(path);
   };
-  await sync().run((work) => work());
+  await sync().run();
   assert.equal(await read('n.md'), 'a\nb\nc\nD');
   assert.equal(await online.read('n.md'), 'A\nb\nc\nd');
   await run();

@@ -29,8 +29,8 @@ For apps with an `mcp.json` file:
 |---|---|
 | `--vault` | The folder with the notes |
 | `--allow` | A folder or note that the tool can read. Repeat it for more. Nothing else is available |
-| `--client` | The tool's name in the dashboard |
-| `--suggest` | The inbox folder. Without it, the tool can only read. It can't be inside an allowed folder |
+| `--client` | The tool's name in its suggestions |
+| `--suggest` | The inbox folder. Without it, the tool can only read. It can't be inside an allowed folder. The suggestions reach the online dashboard with the next sync |
 
 | Tool | What it does |
 |---|---|
@@ -38,22 +38,6 @@ For apps with an `mcp.json` file:
 | `search` | Finds the best matching sections, with status and sources |
 | `read` | Reads one note, or one section of it |
 | `suggest` | Saves a suggested change to the inbox |
-
-## Dashboard
-
-The vault needs its own git repository, because every approval and edit is saved as a version. Only notes (`.md` files) are saved, so attachments need a backup of their own. The ignore line keeps rejected suggestions out of the history.
-
-```bash
-cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore
-```
-
-```bash
-npm run dashboard -- --vault /path/to/vault --allow Career --inbox Inbox
-```
-
-Open http://localhost:4747. The dashboard shows the whole vault, but suggestions can only change the folders in `--allow`.
-
-On a Mac, `mac/build.sh` with the same options builds an app that starts the dashboard, also when you log in.
 
 ## Online version
 
@@ -97,13 +81,19 @@ To deploy every merge to `main` automatically, connect the repository in the Wor
 
 `cloud/release.sh` tests, deploys and checks the new version, and goes back to the previous one if it isn't closed to others. Changed settings still need `npm run deploy` once.
 
-To sync with a Mac, keep a random key in `~/.config/memoria/sync.key` and add its hash to the settings, see `.dev.vars.example`. Then install the daily sync:
+To sync with a Mac, the vault needs its own git repository, because every sync saves the edits made there as a version. Only notes (`.md` files) are saved, so attachments need a backup of their own. The ignore line keeps rejected suggestions out of the history:
+
+```bash
+cd /path/to/vault && git init && echo "Inbox/Suggestion - *" >> .gitignore
+```
+
+Keep a random key in `~/.config/memoria/sync.key` and add its hash to the settings, see `.dev.vars.example`. Then install the daily sync:
 
 ```bash
 mac/install-sync.sh --vault /path/to/vault --sync https://your-address
 ```
 
-It runs at 12:00 and at login, and replaces the Mac app. If the Mac is asleep at 12:00, it runs when the Mac wakes up. A notification tells if something is wrong or needs your decision. To sync at once, or to decide:
+It runs at 12:00 and at login. If the Mac is asleep at 12:00, it runs when the Mac wakes up. A notification tells if something is wrong or needs your decision. To sync at once, or to decide:
 
 ```bash
 ~/.config/memoria/sync

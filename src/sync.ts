@@ -54,9 +54,7 @@ export class Sync {
   private readonly remote: Remote;
   private readonly statePath: string;
   private clashes: Clash[] = [];
-  private last?: string;
   private problem?: string;
-  private running?: Promise<void>;
 
   constructor(files: DiskFiles, history: GitHistory, remote: Remote, statePath: string) {
     this.files = files;
@@ -66,30 +64,22 @@ export class Sync {
   }
 
   status() {
-    return { last: this.last, problem: this.problem, clashes: this.clashes };
+    return { problem: this.problem, clashes: this.clashes };
   }
 
-  /** `alone` runs work while no approval or edit is being saved. */
-  run(alone: <T>(work: () => Promise<T>) => Promise<T>): Promise<void> {
-    this.running ??= this.round(alone)
-      .then(
-        () => {
-          this.last = new Date().toISOString();
-          this.problem = undefined;
-        },
-        (error: unknown) => {
-          if (!(error instanceof ChangeError))
-            console.error('[memoria] sync:', error instanceof Error ? error.message : error);
-          this.problem = error instanceof ChangeError ? error.message : 'The sync failed.';
-        },
-      )
-      .finally(() => (this.running = undefined));
-    return this.running;
+  async run() {
+    try {
+      await this.round();
+      this.problem = undefined;
+    } catch (error) {
+      if (!(error instanceof ChangeError))
+        console.error('[memoria] sync:', error instanceof Error ? error.message : error);
+      this.problem = error instanceof ChangeError ? error.message : 'The sync failed.';
+    }
   }
 
   /** The user's choice for notes on the screen. It only counts for the versions they saw. */
   async resolve(chosen: { path: string; version: string }[], keep: Keep) {
-    await this.running;
     const state = await this.load();
     if (
       !state ||
@@ -119,7 +109,7 @@ export class Sync {
     await rename(`${this.statePath}.tmp`, this.statePath);
   }
 
-  private async round(alone: <T>(work: () => Promise<T>) => Promise<T>) {
+  private async round() {
     const earlier = await this.load();
     const state = earlier ?? { base: {}, decided: {}, held: [] };
     const hashes = await this.remote.hashes();
@@ -130,7 +120,7 @@ export class Sync {
     const fetched = isNew.length ? await this.remote.contents(isNew) : {};
     if (isNew.some((path) => fetched[path] === undefined || hash(fetched[path]) !== hashes[path]))
       throw new ChangeError('The online notes changed during the sync. Sync again.');
-    await alone(() => this.combine(state, !earlier, hashes, fetched));
+    await this.combine(state, !earlier, hashes, fetched);
   }
 
   private async combine(

@@ -15,7 +15,6 @@ Memoria lets AI tools use a private vault of Markdown notes without being able t
 flowchart LR
   subgraph mac [Mac]
     vault[(Markdown notes<br>and git history)]
-    local[Dashboard]
     stdio[Local MCP server]
   end
   subgraph cloud [Cloudflare]
@@ -23,22 +22,20 @@ flowchart LR
     store[(Durable Object<br>notes and history)]
   end
   claude[Claude Code] -->|read and suggest| stdio --> vault
-  local --> vault
   daily[Daily sync] --> vault
-  local <-.->|old sync, until it is removed| worker
   daily <-->|sync key| worker
   chatgpt[ChatGPT, Claude] -->|read and suggest<br>OAuth| worker
-  phone[Dashboard on the phone] -->|Cloudflare login| worker
+  phone[Dashboard] -->|Cloudflare login| worker
   worker --> store
 ```
 
-The Mac and Cloudflare run the same code for searching, suggesting and approving. Only the storage differs:
+The dashboard is online only, and works on the phone and the computer. The Mac and Cloudflare run the same code for searching and suggesting. The storage differs:
 
 | | Mac | Online |
 |---|---|---|
 | Notes | Files on disk (`DiskFiles`) | SQLite (`SqlStore`) |
 | History | git (`GitHistory`) | SQLite (`SqlStore`) |
-| Starts from | `src/index.ts`, `src/dashboard.ts`, `src/sync-mac.ts` | `cloud/src/index.ts` |
+| Starts from | `src/index.ts`, `src/sync-mac.ts` | `cloud/src/index.ts` |
 
 ## From a chat to a changed note
 
@@ -102,8 +99,6 @@ Both sides check right before writing that the note is still the version that wa
 
 If the user has to choose, or the sync still fails after five tries, a notification on the Mac says so. Running the sync in the Terminal then shows the differences and asks.
 
-The dashboard on the Mac can still sync every minute with `--sync`. The daily sync replaces it, and the two should not be used together.
-
 ## Security
 
 | Way in | Who | Protection | Can do |
@@ -111,7 +106,6 @@ The dashboard on the Mac can still sync every minute with `--sync`. The daily sy
 | `/mcp` | AI tools | OAuth, approved by the owner after logging in. Only ChatGPT and Claude can ask, and Gemini if the owner has set a scope for it | Read allowed folders, suggest. Gemini has its own scope |
 | `/app/`, `/authorize` | The owner | Cloudflare Access, then the Worker checks the signed login and the email again | Everything in the dashboard |
 | `/sync/` | The Mac | A random 256-bit key. Cloudflare has only its hash | Everything |
-| `localhost:4747` | This Mac | Listens on this computer only, and refuses requests from other websites | Everything in the dashboard |
 
 Known limits:
 

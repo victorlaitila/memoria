@@ -149,19 +149,14 @@ test('only notes are saved in the history, and other files are never touched', a
   await writeFile(join(root, 'staged.pdf'), 'scan');
   git('add', 'staged.pdf');
 
-  const save = (before: string, after: string) =>
-    history.save([{ path: 'New.md', name: 'New', before, after }], { kind: 'approved', title: 'x', from: 'x' });
-  await save('', 'One.\n');
-  await save('One.\n', 'Two.\n');
-  const [second, first] = await history.recent();
-  await assert.rejects(history.undo(first!.id), /changed since then/);
-  await history.undo(second!.id);
+  await writeFile(join(root, 'New.md'), 'One.\n');
+  await history.saveOtherEdits();
   await rm(join(root, 'Files/Old.md'));
   await history.saveOtherEdits();
 
   const saved = git('log', '--name-only', '--format=').split('\n').filter(Boolean);
   assert.deepEqual([...new Set(saved)].sort(), ['Files/Old.md', 'New.md']);
-  assert.equal(git('ls-files').trim(), 'New.md');
+  assert.equal(git('ls-files').trim(), 'New.md\nstaged.pdf'); // what the user staged stays staged
   assert.ok(existsSync(join(root, 'Files/passport.pdf')) && existsSync(join(root, 'staged.pdf')));
 });
 
@@ -181,7 +176,7 @@ test("instructions for AI tools change on the Mac only with the user's yes", asy
   const online = sqlStore();
   await online.create('CLAUDE.md', 'be careful');
   const sync = new Sync(mac, new GitHistory(root), online, join(root, '.memoria/sync.json'));
-  const run = () => sync.run((work) => work());
+  const run = () => sync.run();
   await run();
   assert.equal(await mac.read('CLAUDE.md'), 'be careful'); // the first copy to an empty Mac
   await online.apply([

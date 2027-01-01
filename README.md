@@ -21,7 +21,7 @@ The app works with any folder of Markdown files. All names and notes in this rep
 - **Limits what each tool sees.** Access is a list of folders. Links to other notes are shown as `[hidden note]`.
 - **Never lets an AI change a note.** Tools can only suggest. Approving, editing and undoing happen in the dashboard.
 - **Makes suggestions safe to approve.** See below.
-- **Works on the phone too.** It runs on a Mac, and on Cloudflare's free plan for phones and web chats. The two sync, and combine edits made on both sides.
+- **Works on the phone too.** The dashboard and the web chats use an online version on Cloudflare's free plan. The notes on a Mac sync with it once a day, and edits made on both sides are combined.
 
 ## How a suggestion is checked
 
@@ -39,7 +39,7 @@ flowchart LR
   code[Claude Code] -->|read and suggest| mac[Mac version]
   mac <-->|sync| online
   mac --- vault[(Private vault<br>Markdown and git)]
-  you[You] -->|approve, edit, undo| mac & online
+  you[You] -->|approve, edit, undo| online
 ```
 
 TypeScript on Node.js without a build step, a dashboard in plain HTML, CSS and JavaScript, and a Cloudflare Worker with a Durable Object. The Mac and the online version share the same code, and there are three runtime dependencies on the Mac and two more online.

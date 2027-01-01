@@ -1,35 +1,34 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import type { HistoryItem } from '../src/history.ts';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { answer } from '../src/api.ts';
 import { compare } from '../src/diff.ts';
-import type { Preview, Waiting } from '../src/review.ts';
-import { copyFixtures } from './fixtures.ts';
+import { DiskFiles } from '../src/files.ts';
+import { hash } from '../src/hash.ts';
+import type { HistoryItem } from '../src/history.ts';
+import { Review, type Preview, type Waiting } from '../src/review.ts';
+import { createServer } from '../src/server.ts';
+import { Inbox } from '../src/suggestions.ts';
+import { Vault, WholeVault } from '../src/vault.ts';
+import { FIXTURES } from './fixtures.ts';
+import { sqlStore } from './sql.ts';
 
 type State = { problems: { path: string; text: string }[]; waiting: Waiting[]; history: HistoryItem[]; error?: string };
-const SRC = join(import.meta.dirname, '../src');
 const ROBOT = 'Projects/Plant Watering Robot.md';
-let vault: string;
-let base: string;
-let dashboard: ChildProcess;
-let chat: Client;
+const store = sqlStore();
+const vault = new Vault(store, ['Projects', 'Career']);
+const review = new Review(vault, new WholeVault(store, 'Inbox'), 'Inbox', store, async () => []);
+const chat = new Client({ name: 'test', version: '1.0.0' });
 
-const note = (path = ROBOT) => readFile(join(vault, path), 'utf8');
-const git = (...args: string[]) => execFileSync('git', args, { cwd: vault, encoding: 'utf8' });
-const state = async () => (await (await fetch(`${base}/api/state`)).json()) as State;
-const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
-  const response = await fetch(base + path, {
-    method: 'POST',
-    headers: { origin: base, 'content-type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-  });
-  return { status: response.status, body: (await response.json()) as Preview & { error?: string } };
+const note = (path = ROBOT) => store.read(path);
+const inbox = async () => (await store.list()).filter((path) => path.startsWith('Inbox/'));
+/** An edit made on the Mac, which the sync brings. */
+const write = async (content: string) => store.apply([{ path: ROBOT, before: hash(await store.read(ROBOT)), content }]);
+const state = async () => (await answer(review, 'GET', 'state', '')).body as State;
+const post = async (path: string, body: unknown) => {
+  const result = await answer(review, 'POST', path, JSON.stringify(body));
+  return { status: result.status, body: result.body as Preview & { error?: string } };
 };
 async function suggest(title: string, changes?: unknown[]) {
   const stillRight: string[] = [];
@@ -48,44 +47,19 @@ async function suggest(title: string, changes?: unknown[]) {
 const waiting = async (title: string) => (await state()).waiting.find((item) => item.title === title)!;
 async function approve(title: string) {
   const { id, changes, preview } = await waiting(title);
-  return post('/api/approve', { id, changes, version: preview!.version });
+  return post('approve', { id, changes, version: preview!.version });
 }
 
 before(async () => {
-  vault = await mkdtemp(join(tmpdir(), 'memoria-dashboard-'));
-  await copyFixtures(vault);
-  await mkdir(join(vault, 'Inbox'), { recursive: true });
-  await writeFile(join(vault, '.gitignore'), 'Inbox/Suggestion - *\n');
-  await writeFile(
-    join(vault, ROBOT),
+  const demo = new DiskFiles(FIXTURES);
+  for (const path of await demo.list()) if (path !== ROBOT) await store.create(path, await demo.read(path));
+  await store.create(
+    ROBOT,
     '---\ntype: project\nstatus: confirmed\nupdated: 2030-01-01\nsources:\n  - "[[Old Source]]"\n---\n\n# Plant Watering Robot\n\n## Parts\n\n- One pump\n- One sensor\n\n## Plans\n\nSell it. See [[Health]].\n',
   );
-  execFileSync('git', ['init', '--quiet'], { cwd: vault });
-  const args = ['--vault', vault, '--allow', 'Projects', '--allow', 'Career'];
-  dashboard = spawn(process.execPath, [join(SRC, 'dashboard.ts'), ...args, '--inbox', 'Inbox', '--port', '0'], {
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
-  base = await new Promise((resolve, reject) => {
-    let log = '';
-    dashboard.stderr!.on('data', (chunk) => {
-      const url = /http:\/\/localhost:\d+/.exec((log += chunk))?.[0];
-      if (url) resolve(url);
-    });
-    dashboard.on('exit', () => reject(new Error(log)));
-  });
-  chat = new Client({ name: 'test', version: '1.0.0' });
-  await chat.connect(
-    new StdioClientTransport({
-      command: process.execPath,
-      args: [join(SRC, 'index.ts'), ...args, '--suggest', 'Inbox', '--client', 'ChatGPT'],
-      stderr: 'ignore',
-    }),
-  );
-});
-after(async () => {
-  await chat.close();
-  dashboard.kill();
-  await rm(vault, { recursive: true, force: true });
+  const [mine, theirs] = InMemoryTransport.createLinkedPair();
+  await createServer(vault, new Inbox(store, 'Inbox', 'ChatGPT')).connect(theirs);
+  await chat.connect(mine);
 });
 
 const add = (text: string, section = 'Parts') => ({ action: 'add', note: 'Plant Watering Robot', section, text });
@@ -124,22 +98,20 @@ test('approving saves exactly what was shown, and undo restores it', async () =>
   const { history } = await state();
   assert.deepEqual([history[0]!.title, history[0]!.from, history[0]!.undone], ['Battery', 'ChatGPT', false]);
   assert.deepEqual(history[0]!.paths, [ROBOT]);
-  const seen = (await post('/api/change', { id: history[0]!.id })).body.notes[0]!;
+  const seen = (await post('change', { id: history[0]!.id })).body.notes[0]!;
   assert.ok(seen.path === ROBOT && seen.rows.some((row) => row.kind === 'add'));
-  for (const id of ['HEAD', git('rev-parse', 'HEAD~1').trim(), '--help'])
-    assert.equal((await post('/api/change', { id })).status, 409);
-  assert.equal((await post('/api/undo', { id: history[0]!.id })).status, 200);
+  for (const id of ['made-up', '']) assert.equal((await post('change', { id })).status, 409);
+  assert.equal((await post('undo', { id: history[0]!.id })).status, 200);
   assert.equal(await note(), original);
   assert.equal((await state()).history[0]!.undone, true);
-  assert.equal((await post('/api/undo', { id: history[0]!.id })).status, 409);
+  assert.equal((await post('undo', { id: history[0]!.id })).status, 409);
 });
 
-test('edits made in Obsidian are kept apart from approvals and survive an undo', async () => {
-  await writeFile(join(vault, ROBOT), (await note()).replace('Sell it.', 'Sell it soon.'));
+test('edits made on the Mac survive an undo', async () => {
+  await write((await note()).replace('Sell it.', 'Sell it soon.'));
   await suggest('Hose', [add('- One hose')]);
   await approve('Hose');
-  assert.doesNotMatch(git('show', 'HEAD'), /soon/);
-  await post('/api/undo', { id: (await state()).history[0]!.id });
+  await post('undo', { id: (await state()).history[0]!.id });
   assert.match(await note(), /Sell it soon/);
   assert.doesNotMatch(await note(), /hose/);
 });
@@ -149,14 +121,14 @@ test('approval stops if the note changed after it was shown', async () => {
   const { id, changes, preview, checked } = await waiting('Two pumps');
   assert.deepEqual(checked, [{ place: 'Plant Watering Robot > Parts', line: '- One sensor' }]);
   const edited = (await note()).replace('One sensor', 'Three sensors');
-  await writeFile(join(vault, ROBOT), edited);
-  assert.equal((await post('/api/approve', { id, changes, version: preview!.version })).status, 409);
+  await write(edited);
+  assert.equal((await post('approve', { id, changes, version: preview!.version })).status, 409);
   assert.equal(await note(), edited);
 
-  await writeFile(join(vault, ROBOT), edited.replace('- One pump', '- No pump'));
+  await write(edited.replace('- One pump', '- No pump'));
   assert.match((await waiting('Two pumps')).problem!, /not in/);
-  await writeFile(join(vault, ROBOT), edited);
-  await post('/api/reject', { id });
+  await write(edited);
+  await post('reject', { id });
 });
 
 test('the user can change a suggestion before approving, or write one from plain text', async () => {
@@ -164,13 +136,12 @@ test('the user can change a suggestion before approving, or write one from plain
   const { id, preview } = await waiting('Colour');
   assert.equal(preview, undefined);
   const changes = [add('The robot is green.', 'Plans')];
-  const shown = await post('/api/preview', { id, changes });
+  const shown = await post('preview', { id, changes });
   assert.equal(
-    (await post('/api/approve', { id, changes: [add('The robot is red.', 'Plans')], version: shown.body.version }))
-      .status,
+    (await post('approve', { id, changes: [add('The robot is red.', 'Plans')], version: shown.body.version })).status,
     409,
   );
-  assert.equal((await post('/api/approve', { id, changes, version: shown.body.version })).status, 200);
+  assert.equal((await post('approve', { id, changes, version: shown.body.version })).status, 200);
   assert.match(await note(), /\]\]\.\n\nThe robot is green\.\n$/);
 });
 
@@ -178,13 +149,15 @@ test('rejecting removes the suggestion and leaves no copy in the history', async
   await suggest('Bad idea', [add('- One laser')]);
   await suggest('Good idea', [add('- One light')]);
   await approve('Good idea');
-  assert.equal((await post('/api/reject', { id: (await waiting('Bad idea')).id })).status, 200);
-  assert.ok(!(await readdir(join(vault, 'Inbox'))).some((name) => name.includes('Bad idea')));
-  assert.doesNotMatch(git('log', '--all', '-p'), /laser/);
+  assert.equal((await post('reject', { id: (await waiting('Bad idea')).id })).status, 200);
+  assert.ok(!(await inbox()).some((name) => name.includes('Bad idea')));
+  const { history } = await state();
+  const changes = await Promise.all(history.map(({ id }) => post('change', { id })));
+  assert.doesNotMatch(JSON.stringify([history, changes]), /laser/);
 });
 
 test('a chat gets a clear error for a change that does not fit, and nothing is saved', async () => {
-  const before = await readdir(join(vault, 'Inbox'));
+  const before = await inbox();
   const cases: [unknown[], RegExp][] = [
     [[add('- x', 'Nowhere')], /Sections: Parts; Plans/],
     [[replace('- Nine pumps', '- x')], /not in/],
@@ -201,7 +174,7 @@ test('a chat gets a clear error for a change that does not fit, and nothing is s
     assert.ok(result.error, JSON.stringify(changes));
     assert.match(result.text, message);
   }
-  assert.deepEqual(await readdir(join(vault, 'Inbox')), before);
+  assert.deepEqual(await inbox(), before);
 });
 
 test('several notes change together', async () => {
@@ -219,7 +192,7 @@ test('several notes change together', async () => {
   );
   assert.equal((await approve('Both')).status, 200);
   assert.match(await note(career), /Built a robot\./);
-  await post('/api/undo', { id: (await state()).history[0]!.id });
+  await post('undo', { id: (await state()).history[0]!.id });
   assert.equal(await note(career), original);
   assert.doesNotMatch(await note(), /wheel/);
 });
@@ -234,57 +207,31 @@ test('the dashboard can read the whole vault, but suggestions still change only 
     'Interview - Career - 2030-01',
     'Moonbase Oy - Backend Developer',
   ]);
-  const read = async (path: string) => post('/api/note', { path });
+  const read = async (path: string) => post('note', { path });
   assert.match(((await read('Private/Health.md')).body as unknown as { text: string }).text, /strawberries/);
   assert.doesNotMatch(JSON.stringify((await read('Career/Career Overview.md')).body), /hidden note/);
   for (const path of ['../outside.md', 'Inbox/x.md', '.git/config', `Inbox/${(await state()).waiting[0]?.id}`])
     assert.equal((await read(path)).status, 409);
   assert.equal(
-    ((await post('/api/search', { query: 'strawberries' })).body as unknown as { path: string }[])[0]!.path,
+    ((await post('search', { query: 'strawberries' })).body as unknown as { path: string }[])[0]!.path,
     'Private/Health.md',
   );
 
   await suggest('Allergy');
   const { id } = await waiting('Allergy');
-  const refused = await post('/api/preview', {
+  const refused = await post('preview', {
     id,
     changes: [{ action: 'add', note: 'Health', section: 'Notice period', text: 'x' }],
   });
   assert.equal(refused.status, 409);
-  await post('/api/reject', { id });
-  for (const file of ['', 'app.js', 'markdown.js', 'network.js', 'style.css', 'icon.svg'])
-    assert.equal((await fetch(`${base}/${file}`)).status, 200);
-});
-
-test('the dashboard shows what each connection can really see and do, and when it was used', async () => {
-  type Shown = { client: string; tools: string[]; used?: string; sees: string[] };
-  await chat.callTool({ name: 'overview', arguments: {} });
-  let shown: Shown[] = [];
-  for (let i = 0; i < 50 && !shown[0]?.used; i++) {
-    shown = ((await state()) as unknown as { connections: Shown[] }).connections;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.deepEqual(
-    shown.map(({ client }) => client),
-    ['ChatGPT'],
-  );
-  assert.deepEqual(
-    shown[0]!.tools,
-    (await chat.listTools()).tools.map(({ name }) => name),
-  );
-  assert.ok(Date.now() - Date.parse(shown[0]!.used!) < 60_000);
-  assert.ok(shown[0]!.sees.includes(ROBOT) && !shown[0]!.sees.some((path) => path.startsWith('Private/')));
-  assert.doesNotMatch(git('status', '--short', '--untracked-files=all'), /\.memoria/);
-
-  await writeFile(join(vault, '.memoria/connections/broken.json'), '{');
-  assert.equal(((await state()) as unknown as { connections: Shown[] }).connections.length, 1);
+  await post('reject', { id });
 });
 
 test("the user's own edits keep the metadata, are listed and can be undone", async () => {
   type Opened = { text: string; version: string };
-  const open = async (path: string) => (await post('/api/note', { path })).body as unknown as Opened;
+  const open = async (path: string) => (await post('note', { path })).body as unknown as Opened;
   const save = async (path: string, text: string, version: string) =>
-    (await post('/api/edit', { path, text, version })).status;
+    (await post('edit', { path, text, version })).status;
   const path = 'Private/Health.md'; // readable and editable here, although no suggestion can reach it
   const original = await note(path);
   const { text, version } = await open(path);
@@ -306,20 +253,15 @@ test("the user's own edits keep the metadata, are listed and can be undone", asy
 
   const { id, title, from, paths } = (await state()).history[0]!;
   assert.deepEqual([title, from, paths], ['Your edit', '', [path]]);
-  assert.equal((await post('/api/undo', { id })).status, 200);
+  assert.equal((await post('undo', { id })).status, 200);
   assert.equal(await note(path), original);
 });
 
-test('other websites and made-up file names are refused', async () => {
+test('made-up file names and unknown requests are refused', async () => {
   await suggest('Safe', [add('- One lock')]);
-  const { id } = await waiting('Safe');
-  assert.equal((await post('/api/reject', { id }, { origin: 'https://example.com' })).status, 403);
-  assert.equal((await post('/api/reject', { id }, { 'content-type': 'text/plain' })).status, 403);
-  const status = await new Promise((resolve) =>
-    request(`${base}/api/state`, { headers: { host: 'example.com' } }, (r) => resolve(r.resume().statusCode)).end(),
-  );
-  assert.equal(status, 403);
-  assert.equal((await post('/api/reject', { id: `../${ROBOT}` })).status, 409);
+  assert.equal((await post('reject', { id: `../${ROBOT}` })).status, 409);
+  assert.equal((await post('toString', {})).status, 404);
+  assert.equal((await answer(review, 'GET', 'reject', '{}')).status, 404);
   assert.ok(await waiting('Safe'));
   assert.ok(await note());
 });

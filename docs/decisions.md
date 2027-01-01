@@ -2,6 +2,16 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 25. The dashboard is online only
+
+*2027-01-01, finishes what 24 announced*
+
+- **Decision:** the dashboard on the Mac is removed, with its app, its web server, its conflict screen and approving, editing and undoing through git. On the Mac, git only keeps old versions of the notes.
+- **Why:** the owner uses only the online one. Keeping both meant more code to secure and test, and opening the old app by mistake would have started a second sync.
+- **What is lost:** suggestions can't be approved without the internet, and the Connections page no longer shows AI tools that run on the Mac. Their access is in their own settings. Without the online version, suggestions have to be handled by hand.
+- **Tests:** those for approving, editing and undoing now run against the online storage. `cloud/check.ts` covers the login, other websites and the page itself.
+- **Rejected:** keeping it as a spare. It would need the same care as before, and the code stays in git.
+
 ## 24. The Mac syncs once a day, without an app
 
 *2026-12-31, changes how 7 is started and where the user decides*

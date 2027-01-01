@@ -1,5 +1,5 @@
 #!/bin/bash
-# Syncs the vault with the online version every day at 12:00 and at login, and replaces the Mac app. Pass the sync's options:
+# Syncs the vault with the online version every day at 12:00 and at login. Pass the sync's options:
 #   mac/install-sync.sh --vault /path/to/vault --sync https://address
 # Sync by hand, and decide about conflicts, with ~/.config/memoria/sync. Run this again after an update.
 set -euo pipefail
@@ -48,11 +48,7 @@ plutil -insert StartCalendarInterval -json '{"Hour": 12, "Minute": 0}' "$plist"
 plutil -insert StandardOutPath -string "$log" "$plist"
 plutil -insert StandardErrorPath -string "$log" "$plist"
 
-# The app syncs too, so it has to stop first.
-pkill -f "^$HOME/Applications/Memoria.app/" || true
-for job in dashboard login sync; do launchctl bootout "$user/local.memoria.$job" 2>/dev/null || true; done
-rm -f "$HOME/Library/LaunchAgents/local.memoria.login.plist"
-
+launchctl bootout "$user/local.memoria.sync" 2>/dev/null || true
 # macOS can need a moment to forget the earlier job.
 for _ in $(seq 1 20); do
   launchctl bootstrap "$user" "$plist" 2>/dev/null && { echo "Installed. The log is $log"; exit 0; }

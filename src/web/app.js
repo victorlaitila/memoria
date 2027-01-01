@@ -43,11 +43,7 @@ async function call(path, body) {
       ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     });
   } catch {
-    throw new Error(
-      location.hostname === 'localhost'
-        ? "Memoria isn't running. Open the Memoria app and try again."
-        : "Memoria can't be reached. Check your internet connection.",
-    );
+    throw new Error("Memoria can't be reached. Check your internet connection.");
   }
   // Online, Cloudflare answers with its login page once the login has run out.
   if (response.type === 'opaqueredirect')
@@ -144,13 +140,10 @@ const folderLines = () =>
     ),
   );
 
-const clashes = () => state.sync?.clashes ?? [];
-const toReview = () => state.waiting.length + clashes().length;
-
 // ---- Home
 const SHOWN_PROBLEMS = 6;
 function home() {
-  const count = toReview();
+  const count = state.waiting.length;
   const links = new Set(
     state.notes.flatMap((note) =>
       note.links.filter((to) => to !== note.name).map((to) => [note.name, to].sort().join('\n')),
@@ -167,7 +160,7 @@ function home() {
       {},
       heading(
         count
-          ? `${plural(count, clashes().length ? 'thing' : 'suggestion')} to review`
+          ? `${plural(count, 'suggestion')} to review`
           : state.problems.length
             ? 'Nothing to review'
             : 'Everything is up to date',
@@ -408,12 +401,7 @@ const sheet = (changed) =>
     // Line by line, because the formatted view leaves out link addresses and parts of code blocks.
     changed.rows.map(changeRow),
     changed.metadata.length > 0 &&
-      el(
-        'details',
-        { open: 'version' in changed }, // in a sync, more than the source and date can differ
-        el('summary', {}, 'version' in changed ? 'Metadata' : 'Source and date'),
-        changed.metadata.map(changeRow),
-      ),
+      el('details', {}, el('summary', {}, 'Source and date'), changed.metadata.map(changeRow)),
   );
 
 function editor(item, draft) {
@@ -713,81 +701,31 @@ function suggestion(item) {
   );
 }
 
-/** Notes that changed both on the Mac and online, where only the user can say which version is right. */
-function clashCards() {
-  const all = clashes();
-  const choose = (notes, keep) =>
-    act(async () => {
-      await call('api/resolve', { notes: notes.map(({ path, version }) => ({ path, version })), keep });
-      await refresh();
-      say(
-        clashes().some((clash) => notes.some((note) => note.path === clash.path))
-          ? (state.sync.problem ?? 'Not saved yet, try again')
-          : 'Saved',
-      );
-    });
-  const buttons = (notes, suffix = '') =>
-    el(
-      'div',
-      { className: 'actions' },
-      el('button', { className: 'pill', onclick: () => choose(notes, 'mac') }, `Keep Mac version${suffix}`),
-      el('button', { className: 'pill', onclick: () => choose(notes, 'online') }, `Keep online version${suffix}`),
-    );
-  return [
-    all.length > 1 &&
-      el(
-        'section',
-        { className: 'card' },
-        el('h2', {}, `${all.length} notes differ`),
-        el('p', { className: 'quiet' }, 'Choose for each note below, or for all of them at once.'),
-        buttons(all, 's'),
-      ),
-    ...all.map((clash) =>
-      el(
-        'section',
-        { className: 'card' },
-        el('h2', {}, clash.name),
-        el(
-          'p',
-          { className: 'quiet' },
-          clash.deleted
-            ? `Deleted ${clash.deleted === 'mac' ? 'on the Mac' : 'online'}. Keep the ${clash.deleted === 'mac' ? 'online version' : "Mac's version"} to bring it back.`
-            : 'Different on the Mac and online. Green is only on the Mac, crossed out is only online.',
-        ),
-        !clash.deleted && sheet(clash),
-        buttons([clash]),
-      ),
-    ),
-  ];
-}
-
 function inbox() {
   const item = state.waiting.find((entry) => entry.id === current);
   return el(
     'div',
     { className: 'view reading' },
     heading('Inbox'),
-    clashCards(),
     item
       ? suggestion(item)
-      : !clashes().length &&
-          block(
-            '',
+      : block(
+          '',
+          el(
+            'div',
+            { className: 'line' },
             el(
               'div',
-              { className: 'line' },
+              {},
+              'Nothing to review',
               el(
                 'div',
-                {},
-                'Nothing to review',
-                el(
-                  'div',
-                  { className: 'quiet' },
-                  'Say "save this to Memoria" in a connected chat, and it shows up here.',
-                ),
+                { className: 'quiet' },
+                'Say "save this to Memoria" in a connected chat, and it shows up here.',
               ),
             ),
           ),
+        ),
     state.history.length > 0 &&
       block(
         'Changes',
@@ -917,19 +855,6 @@ const connectionsPage = () =>
         'AI tools that have connected to Memoria. None of them can change or delete your notes.',
       ),
     ),
-    state.sync &&
-      el(
-        'section',
-        { className: 'card' },
-        el('h2', {}, 'Online version'),
-        el(
-          'p',
-          { className: 'quiet' },
-          [state.sync.last && `Last synced ${moment(state.sync.last)}`, state.sync.problem]
-            .filter(Boolean)
-            .join('. ') || 'Syncing for the first time',
-        ),
-      ),
     state.connections.length
       ? state.connections.map(connection)
       : block('', el('div', { className: 'line quiet' }, 'No AI tool has connected yet.')),
@@ -937,7 +862,7 @@ const connectionsPage = () =>
 
 // ---- The page
 function navigation(place, name) {
-  const count = toReview();
+  const count = state.waiting.length;
   const inNotes = ['notes', 'folder', 'note'].includes(place);
   const folderName = place === 'folder' ? name : place === 'note' ? (folderOf(name)[0] ?? '') : undefined;
   const tab = (href, drawing, text, active, extra) => {
@@ -976,7 +901,7 @@ function navigation(place, name) {
 
 function render() {
   const [place = '', name = ''] = route();
-  const count = toReview();
+  const count = state.waiting.length;
   document.title = `${count ? `(${count}) ` : ''}Memoria`;
   navigation(place, name);
   const views = { inbox, notes, note, change: approved, connections: connectionsPage, folder: () => folder(name) };
