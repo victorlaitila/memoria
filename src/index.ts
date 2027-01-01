@@ -1,9 +1,8 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { report } from './connections.ts';
 import { DiskFiles } from './files.ts';
-import { createServer, toolNames } from './server.ts';
+import { createServer } from './server.ts';
 import { Inbox } from './suggestions.ts';
 import { Vault } from './vault.ts';
 
@@ -33,14 +32,7 @@ try {
       throw new Error('--suggest must not be a folder that is also allowed for reading.');
     inbox = new Inbox(files, folder, values.client);
   }
-  const used = await report(root, { client: values.client, allow: values.allow, tools: toolNames(Boolean(inbox)) });
-  const transport = new StdioServerTransport();
-  await createServer(vault, inbox).connect(transport);
-  const handle = transport.onmessage;
-  transport.onmessage = (message, ...rest) => {
-    if ('method' in message && message.method === 'tools/call') used();
-    handle?.(message, ...rest);
-  };
+  await createServer(vault, inbox).connect(new StdioServerTransport());
   console.error(`[memoria] ready, ${inbox ? 'can add suggestions' : 'read-only'}, ${count} notes available`);
 } catch (error) {
   console.error(`[memoria] ${error instanceof Error ? error.message : error}`);

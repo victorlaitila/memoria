@@ -18,10 +18,6 @@ const proposal = z.object({ id, changes: changesSchema });
 const decision = proposal.extend({ version: z.string() });
 const edit = z.object({ path: z.string().max(1000), text: z.string(), version: z.string() });
 const note = z.object({ path: z.string().max(1000) });
-const choice = z.object({
-  notes: z.array(z.object({ path: z.string().max(1000), version: z.string() })).min(1),
-  keep: z.enum(['mac', 'online']),
-});
 const question = z.object({ query: z.string().max(300) });
 
 const actions: Record<string, (review: Review, body: unknown) => Promise<unknown>> = {
@@ -38,10 +34,6 @@ const actions: Record<string, (review: Review, body: unknown) => Promise<unknown
   edit: (review, body) => {
     const { path, text, version } = edit.parse(body);
     return review.edit(path, text, version);
-  },
-  resolve: (review, body) => {
-    const { notes, keep } = choice.parse(body);
-    return review.resolve(notes, keep);
   },
   change: (review, body) => review.change(change.parse(body).id),
   note: (review, body) => review.note(note.parse(body).path),

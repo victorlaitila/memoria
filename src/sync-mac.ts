@@ -89,19 +89,18 @@ async function main() {
     new OnlineRemote(values.sync, key),
     join(root, '.memoria/sync.json'),
   );
-  // shortcut: nothing stops two syncs at the same time. Both check a note right before writing it, so one of them only has to run again.
-  const run = () => sync.run((work) => work());
 
+  // shortcut: nothing stops two syncs at the same time. Both check a note right before writing it, so one of them only has to run again.
   await history.saveOtherEdits();
-  await run();
+  await sync.run();
   // After the Mac wakes up, the network can take a moment.
   for (let i = 1; values.background && sync.status().problem && i < TRIES; i++) {
     await wait(60_000);
-    await run();
+    await sync.run();
   }
   if (sync.status().clashes.length && !values.background) {
     await decide(sync);
-    await run();
+    await sync.run();
   }
   const { problem, clashes } = sync.status();
   if (problem) return problem;

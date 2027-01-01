@@ -9,7 +9,6 @@
   },
   "scripts": {
     "start": "node src/index.ts",
-    "dashboard": "node src/dashboard.ts",
     "test": "node --test",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
