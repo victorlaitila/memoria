@@ -185,7 +185,12 @@ export class Review {
           return { ...suggestion, preview: (await this.work(id, suggestion.changes)).preview };
         } catch (error) {
           if (!(error instanceof ChangeError)) throw error;
-          return { ...suggestion, problem: error.message };
+          // It fitted when it was saved, and the error itself is advice for the AI tool.
+          return {
+            ...suggestion,
+            problem:
+              'This no longer fits your notes, usually because they changed after it was suggested. Reject it and ask the chat to suggest it again, or open the note and make the change yourself.',
+          };
         }
       }),
     );

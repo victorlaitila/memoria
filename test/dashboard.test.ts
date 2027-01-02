@@ -126,7 +126,7 @@ test('approval stops if the note changed after it was shown', async () => {
   assert.equal(await note(), edited);
 
   await write(edited.replace('- One pump', '- No pump'));
-  assert.match((await waiting('Two pumps')).problem!, /not in/);
+  assert.match((await waiting('Two pumps')).problem!, /no longer fits/);
   await write(edited);
   await post('reject', { id });
 });

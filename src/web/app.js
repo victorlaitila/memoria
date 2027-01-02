@@ -589,6 +589,8 @@ function suggestion(item) {
   const draft = drafts.get(item.id);
   const preview = draft?.preview ?? item.preview;
   const problem = draft?.preview ? undefined : item.problem;
+  // The editor can't change which text is replaced, so it can't help here.
+  const isStuck = problem && item.changes.length === 1 && item.changes[0].action === 'replace';
   const move = (by, drawing, name) =>
     el(
       'button',
@@ -637,11 +639,12 @@ function suggestion(item) {
       ]
     : [
         preview && el('button', { className: 'pill main', onclick: approve }, 'Approve'),
-        el(
-          'button',
-          { className: 'pill', onclick: () => startEditing(item) },
-          item.changes.length || draft ? 'Edit' : 'Write the change',
-        ),
+        !isStuck &&
+          el(
+            'button',
+            { className: 'pill', onclick: () => startEditing(item) },
+            item.changes.length || draft ? 'Edit' : 'Write the change',
+          ),
         el(
           'button',
           {
@@ -680,6 +683,15 @@ function suggestion(item) {
     draft?.editing
       ? editor(item, draft)
       : [
+          problem &&
+            item.changes.map(({ note, text }) =>
+              el(
+                'div',
+                { className: 'change' },
+                noteAddress(note) ? el('a', { className: 'quiet', href: noteAddress(note) }, note) : note,
+                text.split('\n').map((line) => changeRow({ kind: 'add', text: line })),
+              ),
+            ),
           preview?.notes.map(sheet),
           preview?.warnings.map((text) => el('p', { className: 'notice' }, text)),
           // After an edit by the user, the review is about an older version.
