@@ -2,7 +2,7 @@
 
 **One memory for all your AI apps.** Tell ChatGPT that your plans have changed, and Claude knows it too. Nothing is saved until you approve it.
 
-[![Watch the demo: Memoria, one memory for all your AI apps](docs/images/video.jpg)](https://youtu.be/827WBtQCVJk)
+https://github.com/user-attachments/assets/3d99d2e4-8306-44c8-bd77-d914b10bb8b3
 
 ## Why you would want it
 
