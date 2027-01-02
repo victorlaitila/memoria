@@ -1,71 +1,82 @@
 # Memoria
 
-**A private memory that ChatGPT, Claude and other AI tools share, and that only you can change.**
+**One memory for all your AI apps, and it stays up to date.** Tell ChatGPT that your plans have changed, and Claude knows it too. You approve every change.
 
-AI tools forget who you are between chats, or keep their own scattered memories that you can't check. Memoria keeps one knowledge bank about you in plain Markdown. Any connected AI tool can look things up in it. When you tell a chat something new, the tool suggests an exact change, and you approve it on your phone or computer.
+https://github.com/user-attachments/assets/3d99d2e4-8306-44c8-bd77-d914b10bb8b3
 
-![The inbox, where a suggested change is marked in two notes](docs/images/inbox.png)
+## Why you would want it
 
-## Two parts
+Your AI apps don't talk to each other. You explain the same things to each of them, and when something changes, they go on using old facts.
 
-| | What it is | Where |
-|---|---|---|
-| **The app** | The MCP server, the dashboard, the sync and the checks | This repository |
-| **The vault** | The notes themselves: career, projects, preferences and plans | Private. Never in this repository |
+Memoria gives them one shared memory about you: your work, your projects, your plans and how you like things done.
 
-The app works with any folder of Markdown files. All names and notes in this repository are made up, for the tests.
+- **Say it once.** What you tell one app, the others can use too.
+- **It stays up to date.** When you mention something new in a chat, the app can suggest an update to your memory. Memoria also finds what else the news changes.
+- **You have the last word.** An update is saved only when you approve it.
 
-## What it does
+## One sentence updates everything
 
-- **Finds only what is needed.** AI tools get short excerpts through [MCP](https://modelcontextprotocol.io) and read more only if they have to, which saves tokens and shares less.
-- **Limits what each tool sees.** Access is a list of folders. Links to other notes are shown as `[hidden note]`.
-- **Never lets an AI change a note.** Tools can only suggest. Approving, editing and undoing happen in the dashboard.
-- **Makes suggestions safe to approve.** See below.
-- **Works on the phone too.** The dashboard and the web chats use an online version on Cloudflare's free plan. The notes on a Mac sync with it once a day, and edits made on both sides are combined.
+You tell ChatGPT:
 
-## How a suggestion is checked
+> Our first customer won't start without offline mode, so the app launch moves from March to the week of 10 May. Update Memoria.
 
-An AI often updates one line and leaves three others that now contradict it. So before a suggestion reaches the inbox:
+Memoria finds the other plans that this affects:
 
-1. **Related lines:** Memoria finds other lines that the news could make wrong. The AI is asked once to correct or confirm each one, and you see any that it skipped.
-2. **Exact checks:** plain code catches what an AI easily misses, such as numbers and links that got lost. Sensitive details, such as passwords, are refused.
-3. **A second AI:** a separate model gives a verdict on every line, and the first AI gets one chance to fix what it finds.
+| Your plan | What the news means |
+|---|---|
+| Launch on 11 March | New date |
+| Offline mode comes after the launch | Now it has to come first |
+| Show the app live at a talk in March | No longer possible |
+| Half marathon on 15 May | Now in launch week |
+| A week off after the launch | Still right |
 
-## How it is built
+You approve the update on your phone. Later you ask Claude: *"What should I watch out for this spring?"* It already knows.
 
-```mermaid
-flowchart LR
-  chat[ChatGPT, Claude] -->|read and suggest| online[Online version<br>Cloudflare]
-  code[Claude Code] -->|read and suggest| mac[Mac version]
-  mac <-->|sync| online
-  mac --- vault[(Private vault<br>Markdown and git)]
-  you[You] -->|approve, edit, undo| online
-```
+## You stay in control
 
-TypeScript on Node.js without a build step, a dashboard in plain HTML, CSS and JavaScript, and a Cloudflare Worker with a Durable Object. The Mac and the online version share the same code, and there are three runtime dependencies on the Mac and two more online.
+![The inbox, where one piece of news updates two notes and waits for approval](docs/images/inbox.png)
 
-- [Architecture](docs/architecture.md): the parts, the flows and the security
-- [Decisions](docs/decisions.md): what was chosen, why, and what was rejected
-- [Setup](docs/setup.md): how to run it with your own notes
+- **See every change first.** Approve it, edit it or reject it. You can also undo it later.
+- **Choose what AI apps can see.** They get only the folders you allow.
+- **Get help with spotting mistakes.** Every update is checked for lost details and lines that no longer fit. In the online version, a second AI checks it too.
+- **Keep what is yours.** Your memory is a folder of ordinary text files that you can open and move without Memoria.
+
+What an AI app reads is sent to the company behind it, just like your chats. See [how your memory is protected](docs/architecture.md#security).
 
 ## Try it
 
-Needs Node.js 24. This connects Claude Code to the made-up notes from the tests, with read-only access to two folders:
+Memoria works with ChatGPT, Claude, Gemini and Claude Code. The quickest way to try it is to let Claude Code read a few made-up notes. You need Node.js 24 and Claude Code.
 
 ```bash
-npm install
+git clone https://github.com/victorlaitila/memoria.git && cd memoria && npm install
+```
+
+```bash
 claude mcp add memoria -- node "$PWD/src/index.ts" --vault "$PWD/test/fixtures/vault" --allow Career --allow Projects
 ```
 
-Then ask: *"What is my notice period, according to Memoria?"*
+Start `claude` in the same folder and ask: *"What is my notice period, according to Memoria?"*
 
-## Tests
+The [setup guide](docs/setup.md) shows how to use your own notes, the phone and the other apps. Each person runs their own Memoria, so it takes some technical skill.
 
-```bash
-npm test                 # the app
-npm run eval:search      # does search find the right note?
-npm run eval:suggest     # does a real AI leave the notes correct? Uses Claude Code
-npm run eval:review      # does the second AI find known mistakes? Uses Cloudflare
+**Want to use it for real?** [Open an issue](https://github.com/victorlaitila/memoria/issues) and ask, because the licence covers only trying it on your own computer.
+
+## How it works
+
+```mermaid
+flowchart LR
+  chat[ChatGPT, Claude, Gemini] -->|read and suggest| online[Online version<br>Cloudflare]
+  code[Claude Code] -->|read and suggest| mac[Mac version]
+  mac <-->|daily sync| online
+  mac --- vault[(Your notes<br>Markdown and git)]
+  you[You] -->|approve, edit, undo| online
 ```
 
-This is a personal project. The [decision log](docs/decisions.md) shows the thinking behind it.
+AI apps connect through [MCP](https://modelcontextprotocol.io), an open standard. Memoria is written in TypeScript and runs on Node.js and Cloudflare Workers, with few dependencies and no build step.
+
+- [Architecture](docs/architecture.md): the parts, the flows and the security
+- [Decisions](docs/decisions.md): what was chosen, why, and what was rejected
+
+## Licence
+
+All rights reserved. See [LICENSE](LICENSE).

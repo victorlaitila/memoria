@@ -2,6 +2,8 @@
 
 Needs Node.js 24 or later, which runs the TypeScript directly. Run `npm install` first.
 
+The [licence](../LICENSE) lets you try Memoria on your own computer. Ask first if you want to put your own version online or use it for real.
+
 ## The vault
 
 Any folder of Markdown files works. These fields at the top of a note are optional: `type`, `status`, `updated`, `sources`, `related`, `aliases` and `tags`. Notes with `type: source` rank below the notes built from them.
@@ -102,6 +104,15 @@ It runs at 12:00 and at login. If the Mac is asleep at 12:00, it runs when the M
 The sync uses its own copy of the code, so install it again after an update. The options are in `~/.config/memoria/sync`. The log is `~/Library/Logs/memoria-sync.log`.
 
 To remove it, run `launchctl bootout gui/$(id -u)/local.memoria.sync` and delete `~/Library/LaunchAgents/local.memoria.sync.plist`.
+
+## Tests
+
+```bash
+npm test                 # the app
+npm run eval:search      # does search find the right note?
+npm run eval:suggest     # does a real AI leave the notes correct? Uses Claude Code
+npm run eval:review      # does the second AI find known mistakes? Uses Cloudflare
+```
 
 ## Good to know
 

@@ -2,6 +2,15 @@
 
 The important choices behind Memoria, newest first. Each says what was decided, why, and what was rejected. If a decision changes, add a new one and mark the old one as replaced. Don't rewrite it.
 
+## 26. The code is public, but not open source
+
+*2027-01-02*
+
+- **Decision:** all rights are reserved. Anyone may read the code and run it on their own computer to try it out, and has to ask for any other use.
+- **Why:** it can be shown and tried, and every choice about its future stays open. More can be allowed later, but a permission is hard to take back.
+- **Limits:** the text doesn't stop anyone from copying, and GitHub lets people fork public repositories.
+- **Rejected:** MIT, which lets anyone sell their own version. A non-commercial licence, which gives away more than is needed now.
+
 ## 25. The dashboard is online only
 
 *2027-01-01, finishes what 24 announced*
