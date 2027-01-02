@@ -63,6 +63,7 @@ sequenceDiagram
 ```
 
 - If the note changed after the user saw it, nothing is saved and the new result is shown first.
+- If a waiting suggestion no longer fits, for example because another one changed the same text, it can't be approved. The inbox says so and shows the suggested text, so that the user can ask the chat again or change the note.
 - If the AI couldn't say exactly where the text belongs, the user chooses the note and section.
 - Finding those lines is a word search (`src/related.ts`). Judging them is up to the AI, which knows the conversation. It is asked once. Lines that it skips, or that come up later, are listed on the approval screen.
 - A suggestion can add to a section, replace text, add a new section at the end of a note, or create a note.
